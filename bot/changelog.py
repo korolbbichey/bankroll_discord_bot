@@ -25,6 +25,12 @@ class Entry:
 
 # Newest first.
 CHANGELOG: list[Entry] = [
+    Entry("2026-12-02-portfolio", "2026-12-02", "Your own crypto portfolio", (
+        "💼 `/crypto buy` real coins at their live price and hold them as long as you like: 1 coin here = $1",
+        "📊 `/portfolio` shows what your crypto is worth, your profit on each coin and your net worth over 7 days",
+        "💸 `/crypto sell` all, half or any amount. Every buy and sell has a 1% fee",
+        "🏆 The leaderboard now counts your crypto too",
+    )),
     Entry("2026-12-01-crypto-buttons", "2026-12-01", "Faster crypto bets and HBAR", (
         "🪙 `/crypto market` has a button for every coin: press one, pick up or down and bet",
         "🆕 You can now bet on **HBAR** (Hedera) too",

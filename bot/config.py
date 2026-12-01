@@ -18,7 +18,7 @@ OWNER_IDS = {int(x) for x in os.getenv("OWNER_IDS", "").replace(" ", "").split("
 ADMIN_GUILD_ID = int(os.getenv("ADMIN_GUILD_ID") or 0) or None
 
 # Custom status shown under the bot's name. Set BOT_STATUS to change it, or to an empty value to hide it.
-BOT_STATUS = os.getenv("BOT_STATUS", "📈 New: HBAR and 2-click bets in /crypto market")
+BOT_STATUS = os.getenv("BOT_STATUS", "💼 New: buy crypto and track it in /portfolio")
 
 # One-time update notice, posted publicly once per server after the first command used there.
 # The embed itself is built in bot/commands/general.py (build_announcement_embed).
@@ -95,6 +95,11 @@ CRYPTO_DURATIONS = [1, 5, 10]  # minutes; a reply can only be edited for 15 minu
 CRYPTO_MAX_BET = 10_000
 CRYPTO_PAYOUT = 1.9            # times the bet for a right guess: a 5% house edge on a 50/50 market
 CRYPTO_MAX_OPEN = 3            # bets one player can have running at once
+# /crypto buy and sell, /portfolio: holding real coins at their real price, 1 bot coin = $1.
+# Holding has no house edge, so the fee is what keeps it from printing coins in a rising market, and it makes
+# quick in-and-out trades pointless (a round trip costs 2%).
+CRYPTO_TRADE_FEE = 0.01        # of every buy and sell, rounded up
+CRYPTO_MIN_TRADE = 10          # bot coins
 
 # /vote: coins for a vote on top.gg (once every 12 hours). Top.gg counts weekend votes double, and so do we.
 VOTE_REWARD = 500

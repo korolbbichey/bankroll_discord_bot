@@ -278,7 +278,7 @@ def test_commands_are_registered(db):
         crypto.setup(client)
         group = client.tree.get_command("crypto")
         return sorted(command.name for command in group.commands)
-    assert asyncio.run(go()) == ["bet", "market"]
+    assert asyncio.run(go()) == ["bet", "buy", "market", "sell"]
 
 
 def test_market_command(db, monkeypatch, quick_draw):

@@ -24,6 +24,7 @@ from discord import app_commands
 from ..config import CRYPTO_COINS, CRYPTO_DURATIONS, CRYPTO_MAX_BET, CRYPTO_MAX_OPEN, CRYPTO_PAYOUT
 from ..crypto_card import COINS, BetCard, history_minutes, price_text, render_bet_card, render_market_card
 from .. import crypto_feed
+from . import portfolio
 from ..database import crypto_crowd, get_balance, last_crypto_bet, open_crypto_bet, set_crypto_entry, settle_crypto_bet
 from ..progression import send_notice, track_game
 from ..utils import DRAW_SLOTS, Bet, InvalidBet, confirm_big_bet, fmt, parse_bet, validate_bet
@@ -320,6 +321,20 @@ def setup(client):
             return start_crypto_bet(i, coin.value, up, bet, minutes.value)
         if not await confirm_big_bet(interaction, bet, start):
             await start(interaction)
+
+    coin_choices = [app_commands.Choice(name=f"{coin} · {COINS[coin][0]}", value=coin) for coin in CRYPTO_COINS]
+
+    @crypto.command(name="buy", description="Buy a real coin at its live price and hold it (1 coin = $1)")
+    @app_commands.describe(coin="The coin", coins="Coins to spend: a number, all or half")
+    @app_commands.choices(coin=coin_choices)
+    async def buy_command(interaction: discord.Interaction, coin: app_commands.Choice[str], coins: Bet):
+        await portfolio.buy(interaction, coin.value, coins)
+
+    @crypto.command(name="sell", description="Sell a coin you hold at its live price")
+    @app_commands.describe(coin="The coin", amount="all, half, or the coins' worth to sell, like 500")
+    @app_commands.choices(coin=coin_choices)
+    async def sell_command(interaction: discord.Interaction, coin: app_commands.Choice[str], amount: str = "all"):
+        await portfolio.sell(interaction, coin.value, amount)
 
     client.tree.add_command(crypto)
     client.add_dynamic_items(CoinButton, BetAgain)

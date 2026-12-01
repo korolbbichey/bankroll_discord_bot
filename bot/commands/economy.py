@@ -20,8 +20,9 @@ from ..games.slots import start_slots
 from ..database import (
     get_balance, get_leaderboard, get_rank, get_player_count, claim_daily_reward, get_daily_streak,
     claim_bailout, get_leaderboard_row, get_user_profile, record_coin_event, transfer, save_username, get_player_progress, get_game_stats, get_badges,
-    get_pay_stats,
+    get_pay_stats, crypto_value,
 )
+from .. import crypto_feed
 from ..leaderboard_card import LeaderboardEntry, render_leaderboard_card
 from ..profile_card import CardData, render_profile_card
 from ..utils import fmt, display_name, avatar_hash, DRAW_SLOTS
@@ -37,6 +38,11 @@ WEEK_STREAK = 7
 MONTH_STREAK = 30
 RARITY_MARKS = {"common": "🥉", "rare": "🥈", "epic": "🥇", "legendary": "💎"}
 AVATAR_TIMEOUT = 3  # seconds per avatar
+
+
+def crypto_prices() -> dict[str, float]:
+    """Last known coin prices: the leaderboard and ranks count crypto at them (net worth = balance + crypto)."""
+    return crypto_feed.feed.prices()
 
 logger = logging.getLogger(__name__)
 
@@ -170,8 +176,13 @@ def setup(client):
 
     @client.tree.command(name="bailout", description=f"Out of coins? Get {BAILOUT_AMOUNT} coins, once a day")
     async def bailout(interaction: discord.Interaction):
-        status, user_balance = claim_bailout(interaction.user.id)
-        if status == "has_coins":
+        held = crypto_value(interaction.user.id, crypto_prices())
+        status, user_balance = claim_bailout(interaction.user.id, crypto_value=held)
+        if status == "has_crypto":
+            await interaction.response.send_message(
+                f"❌ Bailouts are only for empty wallets. Your crypto is worth 💰 {fmt(int(held))}: "
+                "sell some with `/crypto sell`.", ephemeral=True)
+        elif status == "has_coins":
             await interaction.response.send_message(
                 f"❌ Bailouts are only for empty wallets. You still have 💰 {fmt(user_balance)}.", ephemeral=True)
         elif status == "already_claimed":
@@ -222,7 +233,7 @@ def setup(client):
             except discord.HTTPException:
                 continue
             save_username(user_id, display_name(user), avatar_hash(user))
-        return get_leaderboard(LEADERBOARD_SIZE) if unknown else rows
+        return get_leaderboard(LEADERBOARD_SIZE, crypto_prices()) if unknown else rows
 
     def leaderboard_embed(rows: list, viewer_id: int) -> discord.Embed:
         """The text version of the leaderboard, used when the image card can't be drawn."""
@@ -238,9 +249,10 @@ def setup(client):
             color=discord.Color.gold()
         )
         footer = f"👥 Total players: {fmt(get_player_count())}"
-        rank = get_rank(viewer_id)
+        prices = crypto_prices()
+        rank = get_rank(viewer_id, prices)
         if rank:
-            footer = f"Your position: #{rank} • 💰 {fmt(get_balance(viewer_id))}\n" + footer
+            footer = f"Your position: #{rank} • 💰 {fmt(get_leaderboard_row(viewer_id, prices)[1])}\n" + footer
         embed.set_footer(text=footer)
         return embed
 
@@ -255,8 +267,9 @@ def setup(client):
             return None  # a changed avatar or a slow network: the card shows the first letter instead
 
     async def draw_leaderboard(rows: list, viewer: discord.abc.User) -> bytes:
-        viewer_row = get_leaderboard_row(viewer.id)
-        viewer_rank = get_rank(viewer.id)
+        prices = crypto_prices()
+        viewer_row = get_leaderboard_row(viewer.id, prices)
+        viewer_rank = get_rank(viewer.id, prices)
         viewer_outside = viewer_row is not None and viewer_rank > len(rows)
 
         avatars = await asyncio.gather(*[download_avatar(row[0], row[3]) for row in rows])
@@ -276,7 +289,7 @@ def setup(client):
 
     @client.tree.command(name="leaderboard", description="Show the top users with the most virtual currency")
     async def leaderboard(interaction: discord.Interaction):
-        rows = get_leaderboard(LEADERBOARD_SIZE)
+        rows = get_leaderboard(LEADERBOARD_SIZE, crypto_prices())
 
         if not rows:
             await interaction.response.send_message("No currency data available yet.", ephemeral=True)
@@ -311,7 +324,7 @@ def setup(client):
         )
         embed.set_thumbnail(url=target.display_avatar.url)
 
-        rank = get_rank(target.id)
+        rank = get_rank(target.id, crypto_prices())
         streak = get_daily_streak(target.id)
         embed.add_field(
             name="💰 Wallet",
@@ -369,7 +382,7 @@ def setup(client):
             xp_into_level=xp_into_level,
             level_span=level_span,
             balance=profile_data["balance"],
-            rank=get_rank(target.id),
+            rank=get_rank(target.id, crypto_prices()),
             games=games + bj_wins + bj_losses,
             win_rate=win_rate(wins + bj_wins, losses + bj_losses),
             best_win=max(largest_win, bj_largest_win),

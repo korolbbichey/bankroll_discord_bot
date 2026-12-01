@@ -40,6 +40,7 @@ def build_help_embed() -> discord.Embed:
         f"`/crypto bet <coin> <up/down> <bet> <minutes>` — real crypto prices: guess right for {CRYPTO_PAYOUT:g}x "
         f"(up to {fmt(CRYPTO_MAX_BET)})\n"
         "`/crypto market` — live prices of every coin\n"
+        "`/crypto buy` · `/crypto sell` · `/portfolio` — hold real coins at their live price (1% fee per trade)\n"
         f"`<bet>`: {fmt(MIN_BET)}–{fmt(MAX_BET)} coins, or `all` / `half` of your balance"
     ), inline=False)
     embed.add_field(name="💰 Economy", value=(

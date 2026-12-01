@@ -23,7 +23,7 @@ from bot.database import (
 from bot import changelog
 from bot.utils import display_name, avatar_hash, InvalidBet
 from bot.commands import economy, admin, general, work, feedback, vote
-from bot.games import slots, blackjack, coinflip, duel, roulette, crypto
+from bot.games import slots, blackjack, coinflip, duel, roulette, crypto, portfolio
 from bot import crypto_feed
 
 # Setup logging
@@ -81,11 +81,13 @@ class BankRollBot(commands.Bot):
         roulette.setup(self)
         duel.setup(self)
         crypto.setup(self)
+        portfolio.setup(self)
 
         self.tree.on_error = self.on_app_command_error
         # Kept in an attribute: asyncio only holds a weak reference to running tasks.
         self.topgg_task = asyncio.create_task(vote.keep_server_count_posted(self))
         crypto_feed.feed.start()
+        self.worth_task = asyncio.create_task(portfolio.keep_worth_history())
 
         synced = await self.tree.sync()
         logger.info("Synced %d command(s) globally.", len(synced))

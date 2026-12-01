@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import discord
 
 from .config import XP_PER_GAME, XP_PER_WIN, DAILY_LEVEL_REWARD_LIMIT, LEVEL_UP_REWARD, badge_coins
+from . import crypto_feed
 from .database import (
     record_game_result, get_game_stats, award_badges, get_balance, get_rank, get_player_count, credit,
     claim_level_reward,
@@ -184,7 +185,7 @@ def _wealth_badges(user_id) -> list[str]:
     earned = []
     if get_balance(user_id) >= RICH_BALANCE:
         earned.append("rich")
-    rank = get_rank(user_id)
+    rank = get_rank(user_id, crypto_feed.feed.prices())
     if rank is not None and rank <= 3 and get_player_count() >= PODIUM_MIN_PLAYERS:
         earned.append("podium")
     return earned

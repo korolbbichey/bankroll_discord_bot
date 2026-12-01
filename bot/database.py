@@ -5,6 +5,7 @@ All balance changes are done with single atomic UPDATE statements so that
 concurrent games can never read a stale balance and overwrite each other.
 """
 
+import math
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -13,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 from .config import (
     DB_FILE, STARTING_BALANCE, DAILY_STREAK_REWARDS, XP_PER_GAME, XP_PER_WIN, BAILOUT_AMOUNT, COIN_EVENT_MIN,
-    BADGE_RARITY, BADGE_REWARDS_SINCE, OLD_BADGE_COINS, badge_coins,
+    BADGE_RARITY, BADGE_REWARDS_SINCE, OLD_BADGE_COINS, CRYPTO_TRADE_FEE, badge_coins,
 )
 
 
@@ -151,6 +152,36 @@ def init_db():
             status TEXT NOT NULL DEFAULT 'open'
         )''')
         cursor.execute("CREATE INDEX IF NOT EXISTS crypto_bets_open ON crypto_bets (status, user_id)")
+        # /portfolio: coins bought with /crypto buy. cost = bot coins paid for what is still held (fees included),
+        # avg_price = average exchange price paid, for the "avg buy" column
+        cursor.execute('''CREATE TABLE IF NOT EXISTS crypto_holdings (
+            user_id INTEGER NOT NULL,
+            coin TEXT NOT NULL,
+            amount REAL NOT NULL,
+            avg_price REAL NOT NULL,
+            cost REAL NOT NULL,
+            PRIMARY KEY (user_id, coin)
+        )''')
+        # side is 'buy' or 'sell'; coins = bot coins paid in total (buy) or received after the fee (sell)
+        cursor.execute('''CREATE TABLE IF NOT EXISTS crypto_trades (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            coin TEXT NOT NULL,
+            side TEXT NOT NULL,
+            amount REAL NOT NULL,
+            price REAL NOT NULL,
+            coins INTEGER NOT NULL,
+            fee INTEGER NOT NULL,
+            profit INTEGER,
+            at TEXT NOT NULL
+        )''')
+        # hourly net worth (balance + crypto) of players holding crypto, for the portfolio's 7-day chart
+        cursor.execute('''CREATE TABLE IF NOT EXISTS worth_history (
+            user_id INTEGER NOT NULL,
+            at TEXT NOT NULL,
+            worth INTEGER NOT NULL,
+            PRIMARY KEY (user_id, at)
+        )''')
         # /vote: the top.gg vote each player was last paid for (its time), so one vote pays once
         cursor.execute('''CREATE TABLE IF NOT EXISTS vote_rewards (
             user_id INTEGER PRIMARY KEY,
@@ -466,6 +497,119 @@ def refund_open_crypto_bets() -> int:
     return len(ids)
 
 
+def crypto_fee(coins: float) -> int:
+    """The fee on a buy or sell worth this many bot coins: CRYPTO_TRADE_FEE of it, rounded up."""
+    return math.ceil(coins * CRYPTO_TRADE_FEE - 1e-9) if coins > 0 else 0
+
+
+@dataclass
+class Trade:
+    coin: str
+    side: str        # 'buy' or 'sell'
+    amount: float    # crypto bought or sold
+    price: float
+    coins: int       # bot coins paid in total (buy) or received after the fee (sell)
+    fee: int
+    held: float      # crypto held after the trade
+    balance: int
+    profit: int | None = None  # sell: received minus what the sold part cost
+
+
+def buy_crypto(user_id, coin: str, coins: int, price: float, now: datetime | None = None) -> Trade | str:
+    """Spend `coins` (the fee included) on crypto at `price`. Returns the Trade, or "no_coins"."""
+    fee = crypto_fee(coins)
+    amount = (coins - fee) / price
+    at = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _ensure_account(cursor, user_id)
+        cursor.execute("UPDATE currency SET balance = balance - ? WHERE user_id = ? AND balance >= ?",
+                       (coins, user_id, coins))
+        if cursor.rowcount != 1:
+            return "no_coins"
+        row = cursor.execute("SELECT amount, avg_price, cost FROM crypto_holdings WHERE user_id = ? AND coin = ?",
+                             (user_id, coin)).fetchone()
+        if row:
+            held = row[0] + amount
+            cursor.execute("UPDATE crypto_holdings SET amount = ?, avg_price = ?, cost = ? WHERE user_id = ? AND coin = ?",
+                           (held, (row[0] * row[1] + amount * price) / held, row[2] + coins, user_id, coin))
+        else:
+            held = amount
+            cursor.execute("INSERT INTO crypto_holdings (user_id, coin, amount, avg_price, cost) VALUES (?, ?, ?, ?, ?)",
+                           (user_id, coin, amount, price, coins))
+        cursor.execute("INSERT INTO crypto_trades (user_id, coin, side, amount, price, coins, fee, at) "
+                       "VALUES (?, ?, 'buy', ?, ?, ?, ?, ?)", (user_id, coin, amount, price, coins, fee, at))
+        balance = cursor.execute("SELECT balance FROM currency WHERE user_id = ?", (user_id,)).fetchone()[0]
+    return Trade(coin, "buy", amount, price, coins, fee, held, balance)
+
+
+def sell_crypto(user_id, coin: str, amount: float | None, price: float, now: datetime | None = None) -> Trade | str:
+    """
+    Sell `amount` of a coin (None, or about everything held: all of it) at `price`.
+    Returns the Trade, or "none" if the player holds none of it.
+    """
+    at = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        row = cursor.execute("SELECT amount, cost FROM crypto_holdings WHERE user_id = ? AND coin = ?",
+                             (user_id, coin)).fetchone()
+        if not row or row[0] <= 0:
+            return "none"
+        held, cost = row
+        sold = held if amount is None or amount >= held * (1 - 1e-6) else amount
+        gross = sold * price
+        fee = crypto_fee(gross)
+        received = max(0, math.floor(gross) - fee)
+        cost_part = cost * sold / held
+        profit = round(received - cost_part)
+        if sold == held:
+            cursor.execute("DELETE FROM crypto_holdings WHERE user_id = ? AND coin = ?", (user_id, coin))
+        else:
+            cursor.execute("UPDATE crypto_holdings SET amount = ?, cost = ? WHERE user_id = ? AND coin = ?",
+                           (held - sold, cost - cost_part, user_id, coin))
+        _ensure_account(cursor, user_id)
+        cursor.execute("UPDATE currency SET balance = balance + ? WHERE user_id = ?", (received, user_id))
+        cursor.execute("INSERT INTO crypto_trades (user_id, coin, side, amount, price, coins, fee, profit, at) "
+                       "VALUES (?, ?, 'sell', ?, ?, ?, ?, ?, ?)", (user_id, coin, sold, price, received, fee, profit, at))
+        balance = cursor.execute("SELECT balance FROM currency WHERE user_id = ?", (user_id,)).fetchone()[0]
+    return Trade(coin, "sell", sold, price, received, fee, held - sold, balance, profit)
+
+
+def get_holdings(user_id) -> list[tuple[str, float, float, float]]:
+    """The player's crypto as (coin, amount, avg_price, cost), what they paid most for first."""
+    with get_connection() as conn:
+        return conn.execute("SELECT coin, amount, avg_price, cost FROM crypto_holdings WHERE user_id = ? "
+                            "ORDER BY cost DESC, coin", (user_id,)).fetchall()
+
+
+def crypto_value(user_id, prices: dict[str, float]) -> float:
+    """What the player's crypto is worth in bot coins at these prices (coins with no price count as 0)."""
+    return sum(amount * prices.get(coin, 0) for coin, amount, _, _ in get_holdings(user_id))
+
+
+def record_worths(prices: dict[str, float], now: datetime | None = None, keep_days: int = 8) -> int:
+    """Save the net worth of every player holding crypto, for the portfolio chart. Returns how many."""
+    now = now or datetime.now(timezone.utc)
+    table, params = _worth_table(prices)
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        before = conn.total_changes  # rowcount is -1 for a statement starting with WITH
+        cursor.execute(table + "INSERT OR REPLACE INTO worth_history (user_id, at, worth) SELECT user_id, ?, worth "
+                       "FROM worth WHERE user_id IN (SELECT user_id FROM crypto_holdings)",
+                       params + [now.isoformat(timespec="seconds")])
+        saved = conn.total_changes - before
+        cursor.execute("DELETE FROM worth_history WHERE at < ?",
+                       ((now - timedelta(days=keep_days)).isoformat(timespec="seconds"),))
+    return saved
+
+
+def get_worth_history(user_id, since: datetime) -> list[tuple[datetime, int]]:
+    with get_connection() as conn:
+        rows = conn.execute("SELECT at, worth FROM worth_history WHERE user_id = ? AND at >= ? ORDER BY at",
+                            (user_id, since.isoformat(timespec="seconds"))).fetchall()
+    return [(datetime.fromisoformat(at), worth) for at, worth in rows]
+
+
 def last_crypto_bet(user_id) -> tuple[int, int] | None:
     """(bet, minutes) of the player's last crypto bet, to fill in the bet form; None before the first one."""
     with get_connection() as conn:
@@ -508,16 +652,35 @@ def set_balance(user_id, amount: int):
         cursor.execute("UPDATE currency SET balance = ? WHERE user_id = ?", (amount, user_id))
 
 
-def get_rank(user_id) -> int | None:
-    """1-based leaderboard position (same ordering as get_leaderboard), or None if the user has no account."""
+def _worth_table(prices: dict[str, float] | None) -> tuple[str, list]:
+    """
+    SQL that defines `worth (user_id, worth)`: each account's balance plus its crypto at these prices, rounded
+    down. Without prices (or for coins with no price) crypto counts as 0.
+    """
+    prices = prices or {}
+    values = ", ".join("(?, ?)" for _ in prices) or "(NULL, 0)"
+    params = [value for item in prices.items() for value in item]
+    return f"""WITH prices (coin, price) AS (VALUES {values}),
+        held AS (SELECT h.user_id, SUM(h.amount * p.price) AS value
+                 FROM crypto_holdings h JOIN prices p ON p.coin = h.coin GROUP BY h.user_id),
+        worth AS (SELECT c.user_id, c.balance + CAST(COALESCE(held.value, 0) AS INTEGER) AS worth
+                  FROM currency c LEFT JOIN held ON held.user_id = c.user_id)
+    """, params
+
+
+def get_rank(user_id, prices: dict[str, float] | None = None) -> int | None:
+    """
+    1-based leaderboard position (same ordering as get_leaderboard), or None if the user has no account.
+    With prices, players are ranked by net worth (balance + crypto), otherwise by balance.
+    """
+    table, params = _worth_table(prices)
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT balance FROM currency WHERE user_id = ?", (user_id,))
-        row = cursor.fetchone()
+        row = cursor.execute(table + "SELECT worth FROM worth WHERE user_id = ?", params + [user_id]).fetchone()
         if row is None:
             return None
-        cursor.execute("SELECT COUNT(*) + 1 FROM currency WHERE balance > ? OR (balance = ? AND user_id < ?)",
-                       (row[0], row[0], user_id))
+        cursor.execute(table + "SELECT COUNT(*) + 1 FROM worth WHERE worth > ? OR (worth = ? AND user_id < ?)",
+                       params + [row[0], row[0], user_id])
         return cursor.fetchone()[0]
 
 
@@ -530,24 +693,31 @@ def get_player_count() -> int:
 
 
 _LEADERBOARD_COLUMNS = """
-    SELECT c.user_id, c.balance, c.username, c.avatar_hash, COALESCE(p.xp, 0)
-    FROM currency c LEFT JOIN players p ON p.user_id = c.user_id
+    SELECT c.user_id, w.worth, c.username, c.avatar_hash, COALESCE(p.xp, 0)
+    FROM currency c JOIN worth w ON w.user_id = c.user_id LEFT JOIN players p ON p.user_id = c.user_id
 """
 
 
-def get_leaderboard(limit: int = 5) -> list[tuple[int, int, str | None, str | None, int]]:
-    """Top users by balance as (user_id, balance, username, avatar_hash, xp). Ties keep a stable order."""
+def get_leaderboard(limit: int = 5, prices: dict[str, float] | None = None
+                    ) -> list[tuple[int, int, str | None, str | None, int]]:
+    """
+    Top users as (user_id, coins, username, avatar_hash, xp). Ties keep a stable order.
+    coins is the net worth (balance + crypto) with prices, the balance without.
+    """
+    table, params = _worth_table(prices)
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute(_LEADERBOARD_COLUMNS + " ORDER BY c.balance DESC, c.user_id LIMIT ?", (limit,))
+        cursor.execute(table + _LEADERBOARD_COLUMNS + " ORDER BY w.worth DESC, c.user_id LIMIT ?", params + [limit])
         return cursor.fetchall()
 
 
-def get_leaderboard_row(user_id) -> tuple[int, int, str | None, str | None, int] | None:
+def get_leaderboard_row(user_id, prices: dict[str, float] | None = None
+                        ) -> tuple[int, int, str | None, str | None, int] | None:
     """The same row as get_leaderboard, for one user. None if they have no account."""
+    table, params = _worth_table(prices)
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute(_LEADERBOARD_COLUMNS + " WHERE c.user_id = ?", (user_id,))
+        cursor.execute(table + _LEADERBOARD_COLUMNS + " WHERE c.user_id = ?", params + [user_id])
         return cursor.fetchone()
 
 
@@ -634,15 +804,19 @@ def get_daily_streak(user_id, now: datetime | None = None) -> int:
     return (row[1] or 0) if row and row[0] in active_dates else 0
 
 
-def claim_bailout(user_id, now: datetime | None = None) -> tuple[str, int]:
+def claim_bailout(user_id, now: datetime | None = None, crypto_value: float = 0) -> tuple[str, int]:
     """
     Give BAILOUT_AMOUNT to a player with an empty balance, once per UTC day.
-    Returns (status, balance): status is 'ok', 'has_coins' or 'already_claimed'.
+    crypto_value is what the player's crypto is worth: worth a coin or more, and the player can sell it instead.
+    Returns (status, balance): status is 'ok', 'has_coins', 'has_crypto' or 'already_claimed'.
     """
     today = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%d")
     with get_connection() as conn:
         cursor = conn.cursor()
         _ensure_account(cursor, user_id)
+        if crypto_value >= 1:
+            balance = cursor.execute("SELECT balance FROM currency WHERE user_id = ?", (user_id,)).fetchone()[0]
+            return ("has_coins" if balance > 0 else "has_crypto"), balance
         # All the conditions are in one statement, so simultaneous claims can't both succeed.
         cursor.execute("""
             UPDATE currency SET balance = balance + ?, last_bailout = ?

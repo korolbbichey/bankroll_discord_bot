@@ -112,6 +112,10 @@ class PriceFeed:
         points = self.points[coin]
         return points[-1] if points else None
 
+    def prices(self) -> dict[str, float]:
+        """Every coin's last known price, to value portfolios (a little old is fine for that, not for trades)."""
+        return {coin: points[-1][1] for coin, points in self.points.items() if points}
+
     def since(self, coin: str, start: float) -> list[tuple[float, float]]:
         return [point for point in self.points[coin] if point[0] >= start]
 

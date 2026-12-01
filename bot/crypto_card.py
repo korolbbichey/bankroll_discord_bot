@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageDraw
 
+from .config import CRYPTO_TRADE_FEE
 from .profile_card import BACKGROUND_BOTTOM, BACKGROUND_TOP, MUTED, PANEL, SCALE as S, TEXT, _font
 
 W = 1000
@@ -340,4 +341,210 @@ def render_market_card(series: dict[str, list[tuple[float, float]]], paused: set
             line = [((sx0 + (sx1 - sx0) * (t - t0) / ((t1 - t0) or 1)) * S,
                      (sy1 - (sy1 - sy0) * (p - lo) / ((hi - lo) or 1)) * S) for t, p in points]
             draw.line(line, fill=color, width=2 * S, joint="curve")
+    return _png(img)
+
+
+# ---------- the portfolio ----------
+
+CASH = (205, 203, 218)  # light, so it can't be mistaken for a grey coin like HBAR
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def amount_text(amount: float) -> str:
+    """Crypto amounts: 25,000 DOGE, 18.5 SOL, 0.04120 BTC, 0.00001230 BTC."""
+    if amount >= 1000:
+        return f"{amount:,.0f}"
+    if amount >= 1:
+        return f"{amount:,.2f}".rstrip("0").rstrip(".")
+    if amount <= 0:
+        return "0"
+    decimals = min(8, max(5, 3 - math.floor(math.log10(amount))))
+    return f"{amount:.{decimals}f}"
+
+
+def signed(value: int) -> str:
+    return f"+{value:,}" if value >= 0 else f"−{-value:,}"
+
+
+@dataclass
+class Holding:
+    coin: str
+    amount: float
+    avg_price: float
+    cost: float               # bot coins paid for it, fees included
+    price: float | None       # now; None if there is no price for the coin
+
+    @property
+    def value(self) -> float:
+        return self.amount * self.price if self.price is not None else 0.0
+
+
+@dataclass
+class PortfolioCard:
+    name: str
+    balance: int
+    holdings: list[Holding]
+    history: list[tuple[float, int]]  # (time, net worth) over the last week, oldest first
+    now: float
+
+
+def _week_chart(img, box, card: PortfolioCard, worth: int):
+    """Net worth over the last 7 days: weekday gridlines, the line wherever there is history."""
+    draw = ImageDraw.Draw(img)
+    x0, y0, x1, y1 = box
+    start = card.now - 7 * 86400
+    _text(draw, (x0, y0 - 30), "LAST 7 DAYS", 15, MUTED, "SemiBold")
+    for n in range(8):
+        x = x0 + (x1 - x0) * n / 7
+        draw.line((x * S, y0 * S, x * S, y1 * S), fill=GRID, width=S)
+        at = start + n * 86400
+        label = "now" if n == 7 else WEEKDAYS[int((at // 86400 + 3) % 7)]  # 1 Jan 1970 was a Thursday
+        _text(draw, (x, y1 + 18), label, 13, MUTED, "Medium", "mm")
+    points = [(t, w) for t, w in card.history if t >= start] + [(card.now, worth)]
+    if len(points) < 3:
+        _text(draw, ((x0 + x1) / 2, (y0 + y1) / 2), "The chart fills in hour by hour", 16, MUTED, "Medium", "mm")
+        return
+    values = [w for _, w in points]
+    lo, hi = min(values), max(values)
+    pad = (hi - lo) * 0.08 or max(1, hi * 0.01)
+    lo, hi = lo - pad, hi + pad
+    change = points[-1][1] - points[0][1]
+    color = GREEN if change >= 0 else RED
+    line = [((x0 + (x1 - x0) * (t - start) / (card.now - start)) * S, (y1 - (y1 - y0) * (w - lo) / (hi - lo)) * S)
+            for t, w in points]
+    draw.line(line, fill=color, width=3 * S, joint="curve")
+    lx, ly = line[-1]
+    draw.ellipse((lx - 6 * S, ly - 6 * S, lx + 6 * S, ly + 6 * S), fill=color)
+    percent = f" ({change / points[0][1] * 100:+.1f}%)" if points[0][1] else ""
+    _text(draw, (x1, y0 - 30), f"{signed(change)}{percent}", 15, color, "SemiBold", "ra")
+
+
+def render_portfolio_card(card: PortfolioCard) -> bytes:
+    holdings = card.holdings
+    value = sum(h.value for h in holdings)
+    cost = sum(h.cost for h in holdings)
+    worth = card.balance + int(value)
+    rows_top = 460
+    height = (rows_top + len(holdings) * 60 + 40) if holdings else 420
+    img = _canvas(height)
+    draw = ImageDraw.Draw(img)
+    _text(draw, (40, 46), "PORTFOLIO", 32)
+    count = f"{len(holdings)} coin{'s' if len(holdings) != 1 else ''}" if holdings else "no crypto yet"
+    _text(draw, (40, 88), f"{card.name} · {count} · prices live from Binance", 17, MUTED, "Medium")
+
+    _panel(img, (40, 120, W - 40, 320))
+    draw = ImageDraw.Draw(img)
+    _text(draw, (68, 148), "NET WORTH", 15, MUTED, "SemiBold")
+    _text(draw, (68, 172), f"{worth:,}", 52)
+    if holdings:
+        profit = round(value - cost)
+        color = GREEN if profit >= 0 else RED
+        _arrow(draw, 76, 254, 14, profit >= 0, color)
+        percent = f" ({profit / cost * 100:+.1f}%)" if cost else ""
+        _text(draw, (90, 254), f"{signed(profit)}{percent} on crypto", 18, color, "SemiBold", "lm")
+    _text(draw, (68, 290), f"Cash {card.balance:,} · in crypto {int(value):,}", 16, MUTED, "Medium", "lm")
+    _week_chart(img, (440, 178, W - 70, 280), card, worth)
+    draw = ImageDraw.Draw(img)
+
+    if not holdings:
+        _text(draw, (40, 360), "No crypto yet. Press Buy or use /crypto buy: your coins follow the real price,", 17,
+              MUTED, "Medium")
+        _text(draw, (40, 386), f"1 coin here = $1. Every buy and sell has a {CRYPTO_TRADE_FEE:.0%} fee.", 17,
+              MUTED, "Medium")
+        return _png(img)
+
+    # where the coins are: a bar split by coin, then a legend
+    top = 348
+    parts = [(h.coin, h.value) for h in holdings] + [("cash", max(card.balance, 0))]
+    total = sum(part for _, part in parts) or 1
+    x = 40
+    for n, (coin, part) in enumerate(parts):
+        w = (W - 80) * part / total
+        if w >= 1:
+            fill = CASH if coin == "cash" else COINS.get(coin, ("", MUTED))[1]
+            draw.rectangle((x * S, top * S, (x + w - (3 if n < len(parts) - 1 else 0)) * S, (top + 12) * S), fill=fill)
+        x += w
+    x = 40
+    for coin, part in parts:
+        fill = CASH if coin == "cash" else COINS.get(coin, ("", MUTED))[1]
+        label = f"{'Cash' if coin == 'cash' else coin} {part / total:.0%}"
+        if x + _width(label, 14, "Medium") + 16 > W - 40:
+            break
+        draw.rectangle((x * S, (top + 30) * S, (x + 10) * S, (top + 40) * S), fill=fill)
+        _text(draw, (x + 16, top + 35), label, 14, MUTED, "Medium", "lm")
+        x += _width(label, 14, "Medium") + 40
+
+    columns = [("COIN", 40, "la"), ("HOLDING", 330, "ra"), ("AVG BUY", 490, "ra"), ("PRICE", 650, "ra"),
+               ("VALUE", 800, "ra"), ("PROFIT", W - 40, "ra")]
+    y = rows_top - 30
+    for label, cx, anchor in columns:
+        _text(draw, (cx, y), label, 13, MUTED, "SemiBold", anchor)
+    y = rows_top
+    for h in holdings:
+        draw.line((40 * S, y * S, (W - 40) * S, y * S), fill=GRID, width=S)
+        mid = y + 30
+        if h.coin in COINS:
+            _coin_badge(draw, 58, mid, 16, h.coin)
+        _text(draw, (84, mid), h.coin, 19, TEXT, "Bold", "lm")
+        _text(draw, (84 + _width(h.coin, 19) + 8, mid + 1), COINS.get(h.coin, ("",))[0], 14, MUTED, "Medium", "lm")
+        _text(draw, (330, mid), amount_text(h.amount), 17, TEXT, "SemiBold", "rm")
+        _text(draw, (490, mid), price_text(h.avg_price), 16, MUTED, "Medium", "rm")
+        _text(draw, (650, mid), price_text(h.price) if h.price is not None else "—", 16, TEXT, "Medium", "rm")
+        _text(draw, (800, mid), f"{int(h.value):,}", 17, TEXT, "SemiBold", "rm")
+        gain = round(h.value - h.cost)
+        color = GREEN if gain >= 0 else RED
+        _text(draw, (W - 40, mid - 9), f"{gain / h.cost * 100:+.1f}%" if h.cost else "", 16, color, "SemiBold", "rm")
+        _text(draw, (W - 40, mid + 12), signed(gain), 13, color, "Medium", "rm")
+        y += 60
+    return _png(img)
+
+
+@dataclass
+class TradeCard:
+    side: str        # 'buy' or 'sell'
+    coin: str
+    amount: float
+    price: float
+    coins: int       # paid in total (buy) or received after the fee (sell)
+    fee: int
+    held: float
+    balance: int
+    profit: int | None = None
+    avg_price: float | None = None  # sell: the average price the sold coins were bought at
+
+
+def render_trade_card(card: TradeCard) -> bytes:
+    """The receipt of a buy or a sell."""
+    img = _canvas(330)
+    draw = ImageDraw.Draw(img)
+    name = COINS.get(card.coin, (card.coin,))[0]
+    if card.coin in COINS:
+        _coin_badge(draw, 70, 70, 30, card.coin)
+    _text(draw, (116, 52), f"{'BOUGHT' if card.side == 'buy' else 'SOLD'} {name.upper()}", 28)
+    _text(draw, (116, 92), f"{card.coin}/USDT · {price_text(card.price)}", 16, MUTED, "Medium", "lm")
+    if card.side == "buy":
+        big, big_color = f"+{amount_text(card.amount)} {card.coin}", TEXT
+        cells = [("PRICE", price_text(card.price)), ("SPENT", f"{card.coins:,}"),
+                 (f"FEE {CRYPTO_TRADE_FEE:.0%}", f"{card.fee:,}"),
+                 ("BALANCE", f"{card.balance:,}")]
+        note = f"You hold {amount_text(card.held)} {card.coin}"
+    else:
+        profit = card.profit or 0
+        big = f"{signed(profit)} {'profit' if profit >= 0 else 'loss'}"
+        big_color = GREEN if profit >= 0 else RED
+        paid = card.coins - profit
+        bought_at = f"{price_text(card.avg_price)} → " if card.avg_price else ""
+        cells = [("SOLD", f"{amount_text(card.amount)} {card.coin}"),
+                 ("AVG BUY → PRICE" if card.avg_price else "PRICE", bought_at + price_text(card.price)),
+                 ("RECEIVED", f"{card.coins:,} (fee {card.fee:,})"), ("BALANCE", f"{card.balance:,}")]
+        note = f"{profit / paid * 100:+.1f}% on this coin" if paid > 0 else ""
+        if card.held > 0:
+            note = (note + " · " if note else "") + f"{amount_text(card.held)} {card.coin} left"
+    _text(draw, (40, 150), big, 46, big_color)
+    _panel(img, (40, 222, W - 40, 290))
+    draw = ImageDraw.Draw(img)
+    for n, (label, value) in enumerate(cells):
+        _text(draw, (68 + n * 220, 240), label, 13, MUTED, "SemiBold")
+        _text(draw, (68 + n * 220, 262), value, 18, TEXT, "SemiBold")
+    _text(draw, (W - 40, 70), note, 16, MUTED, "Medium", "rm")
     return _png(img)
