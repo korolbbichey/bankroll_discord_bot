@@ -12,7 +12,7 @@ from conftest import make_interaction
 
 NEW = Entry("new", "2026-11-20", "New", ("🆕 new thing",))
 OLD = Entry("old", "2026-11-10", "Old", ("🕰️ old thing",))
-TOLD = Entry("told", "2026-11-05", "Big update", ("🎡 told in the announcement",), notify=False)
+TOLD = Entry("told", "2026-11-05", "Big update", ("🎡 told in the announcement",), notify=False, kind="major")
 
 
 @pytest.fixture
@@ -26,6 +26,28 @@ def test_changelog_is_well_formed():
     dates = [date.fromisoformat(entry.date) for entry in CHANGELOG]
     assert dates == sorted(dates, reverse=True), "newest first"
     assert all(entry.lines and entry.title for entry in CHANGELOG)
+    assert all(entry.kind in changelog.KINDS for entry in CHANGELOG)
+
+
+def test_versions(monkeypatch):
+    kinds = ["major", "minor", "patch", "patch", "minor", "major", "patch"]  # oldest first
+    monkeypatch.setattr(changelog, "CHANGELOG",
+                        [Entry(str(n), "2026-11-01", "t", ("l",), kind=k) for n, k in enumerate(kinds)][::-1])
+    assert list(changelog.versions().values()) == ["v1.0", "v1.1", "v1.1.1", "v1.1.2", "v1.2", "v2.0", "v2.0.1"]
+    assert changelog.current_version() == "v2.0.1"
+
+
+def test_real_versions():
+    found = changelog.versions()
+    assert found["2026-11-06-roulette"] == "v1.0"
+    assert found["2026-11-27-crypto"] == "v2.0"
+    assert found["2026-12-01-crypto-buttons"] == "v2.2"
+
+
+def test_patches_are_not_sent(monkeypatch):
+    fix = Entry("fix", "2026-11-21", "Fix", ("🔧 fixed",), kind="patch")
+    monkeypatch.setattr(changelog, "CHANGELOG", [fix, NEW, OLD, TOLD])
+    assert unseen_entries(None, "2026-11-01", False, "2026-11-21") == [NEW, OLD]
 
 
 def test_only_entries_after_the_last_seen_one(entries):
@@ -48,7 +70,7 @@ def test_old_entries_are_not_sent(entries):
 
 def test_notice_text(entries):
     text = notice_text([NEW, OLD])
-    assert text.startswith("📰 **What's new in Bankroll**")
+    assert text.startswith("📰 **What's new in Bankroll v1.2**"), "TOLD v1.0, OLD v1.1, NEW v1.2"
     assert "• 🆕 new thing\n• 🕰️ old thing" in text and text.endswith("`/updates`")
     many = Entry("many", "2026-11-20", "Many", tuple(f"line {n}" for n in range(11)))
     assert "line 7" in notice_text([many]) and "line 8" not in notice_text([many])
@@ -104,7 +126,18 @@ def test_not_told_after_updates_command(db, entries):
     assert told(db, 1).await_count == 1, "the next command still tells them"
 
 
-def test_updates_command(db):
+def test_coming_soon(monkeypatch):
+    monkeypatch.setattr(changelog, "COMING_SOON", "💼 a portfolio")
+    embed = general.build_updates_embed()
+    assert (embed.fields[0].name, embed.fields[0].value) == ("👀 Coming soon", "💼 a portfolio")
+    assert len(embed.fields) == 1 + changelog.UPDATES_SHOWN
+    monkeypatch.setattr(changelog, "COMING_SOON", None)
+    assert "Coming soon" not in general.build_updates_embed().fields[0].name
+
+
+def test_updates_command(db, monkeypatch):
+    monkeypatch.setattr(changelog, "COMING_SOON", None)
+
     async def go():
         client = main.BankRollBot()
         general.setup(client)
@@ -117,5 +150,8 @@ def test_updates_command(db):
     assert [field.name.split(" — ", 1)[1] for field in embed.fields] == [e.title for e in CHANGELOG[:5]], "newest first"
     newest = CHANGELOG[0]
     day = date.fromisoformat(newest.date)
-    assert embed.fields[0].name == f"{day:%b} {day.day} — {newest.title}"
+    version = changelog.current_version()
+    assert embed.title == f"📰 What's new in Bankroll {version}"
+    mark = "🚀 " if newest.kind == "major" else ""
+    assert embed.fields[0].name == f"{mark}{version} · {day:%b} {day.day} — {newest.title}"
     assert embed.fields[0].value.startswith(f"• {newest.lines[0]}")

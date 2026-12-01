@@ -9,7 +9,8 @@ import discord
 from ..config import AUTOPLAY_MAX_SPINS, BAILOUT_AMOUNT, SLOT_PAYOUTS, DAILY_STREAK_REWARDS, MIN_BET, MAX_BET, \
     VOTE_REWARD, CRYPTO_MAX_BET, CRYPTO_PAYOUT
 from ..utils import fmt
-from ..changelog import CHANGELOG, UPDATES_SHOWN
+from .. import changelog
+from ..changelog import CHANGELOG, UPDATES_SHOWN, current_version, versions
 
 TOS_URL = "https://gist.github.com/korolbbichey/ec9757512835365e37c3c8823d096ccb"
 
@@ -100,12 +101,16 @@ def build_announcement_embed() -> discord.Embed:
 
 
 def build_updates_embed() -> discord.Embed:
-    """The latest changelog entries, newest first."""
-    embed = discord.Embed(title="📰 What's new in Bankroll", color=discord.Color.gold())
+    """The latest changelog entries, newest first, each with its version; major updates are marked."""
+    version_of = versions()
+    embed = discord.Embed(title=f"📰 What's new in Bankroll {current_version()}", color=discord.Color.gold())
+    if changelog.COMING_SOON:
+        embed.add_field(name="👀 Coming soon", value=changelog.COMING_SOON, inline=False)
     for entry in CHANGELOG[:UPDATES_SHOWN]:
         day = datetime.strptime(entry.date, "%Y-%m-%d").strftime("%b %d").replace(" 0", " ")
-        embed.add_field(name=f"{day} — {entry.title}", value="\n".join(f"• {line}" for line in entry.lines)[:1024],
-                        inline=False)
+        mark = "🚀 " if entry.kind == "major" else ""
+        embed.add_field(name=f"{mark}{version_of[entry.id]} · {day} — {entry.title}",
+                        value="\n".join(f"• {line}" for line in entry.lines)[:1024], inline=False)
     embed.set_footer(text="Ideas or bugs? Tell us, they shape the next update!")
     return embed
 

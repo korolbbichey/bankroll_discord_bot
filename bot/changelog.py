@@ -3,7 +3,12 @@ What changed in the bot, for players.
 
 Every player-facing change gets an entry here in the same commit. After the deploy each player is told about
 new entries once, privately, after their next command (see main.py), and /updates lists the latest ones.
-Big updates also have their own public announcement (ANNOUNCEMENT_ID in config).
+
+Each entry is one of three kinds, and the bot's version (shown to players) is counted from them, oldest first:
+- major: a new game or a big system (v2.4 -> v3.0). Also gets a public announcement (ANNOUNCEMENT_ID in
+  config), a new bot status and an update of the top.gg page.
+- minor: an improvement of something that exists (v2.4 -> v2.5). Players get the private notice.
+- patch: fixes and small tweaks (v2.4 -> v2.4.1). Only listed in /updates, nobody is notified.
 """
 
 from dataclasses import dataclass
@@ -12,6 +17,10 @@ from datetime import date
 NOTICE_DAYS = 14   # older entries are only in /updates, not sent to players coming back after a long break
 NOTICE_MAX_LINES = 8
 UPDATES_SHOWN = 5
+KINDS = ("major", "minor", "patch")
+# A teaser of the next big update, shown at the top of /updates. None when there's nothing to tease.
+COMING_SOON: str | None = ("💼 **Bankroll Markets.** Buy real crypto and stocks at their live price, hold them in "
+                           "your own portfolio and watch your profit grow. Coming in v3.0")
 
 
 @dataclass(frozen=True)
@@ -21,10 +30,14 @@ class Entry:
     title: str
     lines: tuple[str, ...]
     notify: bool = True  # False when players were already told another way (a big update's announcement)
+    kind: str = "minor"  # major, minor or patch: see above
 
 
 # Newest first.
 CHANGELOG: list[Entry] = [
+    Entry("2026-12-02-versions", "2026-12-02", "Version numbers", (
+        "🔢 Updates now have version numbers: a big update is v3.0, a smaller one v2.3, a fix v2.2.1",
+    ), kind="patch"),
     Entry("2026-12-01-crypto-buttons", "2026-12-01", "Faster crypto bets and HBAR", (
         "🪙 `/crypto market` has a button for every coin: press one, pick up or down and bet",
         "🆕 You can now bet on **HBAR** (Hedera) too",
@@ -37,7 +50,7 @@ CHANGELOG: list[Entry] = [
         "📈 `/crypto bet`: will BTC, ETH, SOL, BNB, XRP, DOGE, LINK, AVAX or SUI go up or down in 1, 5 or 10 minutes?",
         "🎯 Guess right and win **1.9x** your bet (up to 10,000). If the price doesn't move, you get your bet back",
         "📊 A live chart follows the real price until your bet ends. `/crypto market` shows every coin",
-    )),
+    ), kind="major"),
     Entry("2026-11-25-paystats", "2026-11-25", "Who owes whom", (
         "💸 `/paystats [user]`: who sent coins to whom with `/pay`, and who owes whom",
         "📜 Transfers of 1,000+ count from Nov 1, smaller ones from today",
@@ -70,7 +83,7 @@ CHANGELOG: list[Entry] = [
     Entry("2026-11-10-autoplay", "2026-11-10", "Smoother autoplay", (
         "🔁 Autoplay plays each spin's animation once: the numbers update together with the next spin",
         "🎰 Slots, roulette and coinflip no longer replay the animation when the result appears",
-    )),
+    ), kind="patch"),
     Entry("2026-11-09-bets", "2026-11-09", "Bigger bets and a new badge", (
         "💰 Max bet is now **100,000**",
         "💯 New legendary badge **Full House**: fill the whole slot grid with one symbol",
@@ -82,7 +95,7 @@ CHANGELOG: list[Entry] = [
         "🎡 `/roulette`: an animated European wheel",
         "💼 `/work` once an hour, and badges and level-ups pay coins",
         "🏅 8 new badges, 🔁 slots autoplay and a 3D coin",
-    ), notify=False),
+    ), notify=False, kind="major"),
 ]
 
 
@@ -97,7 +110,7 @@ def unseen_entries(last_seen: str | None, first_played: str | None, veteran: boo
     """
     ids = [entry.id for entry in CHANGELOG]
     newer = CHANGELOG[:ids.index(last_seen)] if last_seen in ids else CHANGELOG
-    entries = [e for e in newer if e.notify and _days_between(e.date, today) <= NOTICE_DAYS]
+    entries = [e for e in newer if e.notify and e.kind != "patch" and _days_between(e.date, today) <= NOTICE_DAYS]
     if not veteran:
         if first_played is None:  # hasn't played a game yet
             return []
@@ -105,12 +118,32 @@ def unseen_entries(last_seen: str | None, first_played: str | None, veteran: boo
     return entries
 
 
+def versions() -> dict[str, str]:
+    """Every entry's version by id, counted from the oldest entry: 'v1.0', 'v2.3', 'v2.3.1'."""
+    major = minor = patch = 0
+    found = {}
+    for entry in reversed(CHANGELOG):
+        if entry.kind == "major":
+            major, minor, patch = major + 1, 0, 0
+        elif entry.kind == "minor":
+            minor, patch = minor + 1, 0
+        else:
+            patch += 1
+        found[entry.id] = f"v{major}.{minor}" + (f".{patch}" if patch else "")
+    return found
+
+
+def current_version() -> str:
+    return versions()[CHANGELOG[0].id]
+
+
 def notice_text(entries: list[Entry]) -> str:
-    """One private message for every entry the player missed."""
+    """One private message for every entry the player missed, headed with the newest one's version."""
     lines = [line for entry in entries for line in entry.lines]
     shown = lines[:NOTICE_MAX_LINES]
     more = len(lines) - len(shown)
-    text = "📰 **What's new in Bankroll**\n" + "\n".join(f"• {line}" for line in shown)
+    version = versions().get(entries[0].id) if entries else None
+    text = f"📰 **What's new in Bankroll{f' {version}' if version else ''}**\n" + "\n".join(f"• {line}" for line in shown)
     if more:
         text += f"\n…and {more} more"
     return text + "\nAll changes: `/updates`"
