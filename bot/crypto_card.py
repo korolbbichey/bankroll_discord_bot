@@ -22,6 +22,7 @@ COINS = {
     "BTC": ("Bitcoin", (247, 147, 26)), "ETH": ("Ethereum", (120, 140, 240)), "SOL": ("Solana", (160, 90, 255)),
     "BNB": ("BNB", (243, 186, 47)), "XRP": ("XRP", (170, 180, 200)), "DOGE": ("Dogecoin", (200, 170, 60)),
     "LINK": ("Chainlink", (55, 91, 210)), "AVAX": ("Avalanche", (232, 65, 66)), "SUI": ("Sui", (77, 162, 255)),
+    "HBAR": ("Hedera", (84, 84, 98)),
 }
 RESULT_COLORS = {"won": GREEN, "lost": RED, "push": MUTED}
 
@@ -307,7 +308,7 @@ def render_market_card(series: dict[str, list[tuple[float, float]]], paused: set
     img = _canvas(height)
     draw = ImageDraw.Draw(img)
     _text(draw, (40, 46), "CRYPTO MARKET", 32)
-    _text(draw, (40, 88), "Live prices · last hour · bet with /crypto bet", 17, MUTED, "Medium")
+    _text(draw, (40, 88), "Live prices · last hour · press a coin below to bet", 17, MUTED, "Medium")
     _text(draw, (W - 40, 60), "LIVE", 18, GREEN, anchor="rm")
     dot_x = W - 40 - _width("LIVE", 18) - 16
     draw.ellipse(((dot_x - 6) * S, 54 * S, (dot_x + 6) * S, 66 * S), fill=GREEN)

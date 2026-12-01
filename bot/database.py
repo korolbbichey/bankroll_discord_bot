@@ -466,6 +466,14 @@ def refund_open_crypto_bets() -> int:
     return len(ids)
 
 
+def last_crypto_bet(user_id) -> tuple[int, int] | None:
+    """(bet, minutes) of the player's last crypto bet, to fill in the bet form; None before the first one."""
+    with get_connection() as conn:
+        row = conn.execute("SELECT bet, minutes FROM crypto_bets WHERE user_id = ? ORDER BY id DESC LIMIT 1",
+                           (user_id,)).fetchone()
+    return (row[0], row[1]) if row else None
+
+
 def crypto_crowd(coin: str, hours: int = 24) -> tuple[int, int]:
     """(bets on up, bets on down) on this coin in the last hours, for the "x% bet UP" bar."""
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")

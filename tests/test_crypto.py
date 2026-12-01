@@ -1,6 +1,7 @@
 import asyncio
 import io
 import time
+from unittest.mock import AsyncMock
 
 import discord
 import pytest
@@ -295,6 +296,106 @@ def test_market_command(db, monkeypatch, quick_draw):
         return interaction
     interaction = asyncio.run(go())
     assert interaction.followup.send.call_args.kwargs["file"].filename == crypto.CARD_NAME
+
+
+def test_market_has_a_button_per_coin(db, monkeypatch, quick_draw):
+    view = crypto.market_view(["BTC", "ETH", "SOL", "BNB", "AVAX"], paused={"AVAX"})
+    buttons = [item.item for item in view.children]
+    assert [b.label for b in buttons] == ["BTC", "ETH", "SOL", "BNB", "AVAX"]
+    assert [b.custom_id for b in buttons][:2] == ["crypto:pick:BTC", "crypto:pick:ETH"]
+    assert [b.disabled for b in buttons] == [False, False, False, False, True]
+    assert [item.row for item in view.children] == [0, 0, 0, 1, 1]
+
+    feed = PriceFeed()
+    feed.add({"BTC": 100.0}, time.time())
+    monkeypatch.setattr(crypto_feed, "feed", feed)
+
+    async def go():
+        client = main.BankRollBot()
+        crypto.setup(client)
+        interaction = make_interaction(1, done=False)
+        await client.tree.get_command("crypto").get_command("market").callback(interaction)
+        return interaction
+    sent = asyncio.run(go()).followup.send.call_args.kwargs["view"]
+    assert len(sent.children) == len(crypto.CRYPTO_COINS)
+
+
+def form_for(coin="BTC", user_id=1):
+    """The form a player gets after pressing a coin's button."""
+    interaction = make_interaction(user_id, done=False)
+    interaction.response.send_modal = AsyncMock()
+    asyncio.run(crypto.CoinButton(coin).callback(interaction))
+    return interaction.response.send_modal.call_args.args[0]
+
+
+def submit(form, direction="up", amount="500", minutes="1"):
+    form.direction._values, form.amount._value, form.minutes._values = [direction], amount, [minutes]
+    interaction = make_interaction(1, done=False)
+    asyncio.run(form.on_submit(interaction))
+    return interaction
+
+
+def test_the_form_remembers_the_last_bet(db):
+    db.set_balance(1, 5000)
+    form = form_for()
+    assert form.title == "Bet on BTC · Bitcoin"
+    assert form.amount.default is None
+    assert [o.default for o in form.minutes.options] == [m == 5 for m in crypto.CRYPTO_DURATIONS]
+
+    db.open_crypto_bet(1, "ETH", False, 750, 10, max_open=3)
+    assert db.last_crypto_bet(1) == (750, 10)
+    form = form_for("SOL")
+    assert form.amount.default == "750"
+    assert [o.default for o in form.minutes.options] == [m == 10 for m in crypto.CRYPTO_DURATIONS]
+
+
+def test_the_form_places_the_bet(db, monkeypatch, quick_draw):
+    monkeypatch.setattr(crypto_feed, "feed", FakeFeed(100.0, 99.0))
+    db.set_balance(1, 1000)
+    interaction = submit(form_for(), direction="down", amount="400")
+    assert db.get_balance(1) == 1000 - 400 + 760
+    view = interaction.edit_original_response.call_args.kwargs["view"]
+    again = view.children[0]
+    assert again.item.custom_id == "crypto:again:1:BTC:0:400:1"
+    assert "BTC down · 400" in again.item.label
+
+
+def test_the_form_rejects_a_bad_bet(db):
+    db.set_balance(1, 1000)
+    interaction = submit(form_for(), amount="lots")
+    assert "must be a number" in interaction.response.send_message.call_args.args[0]
+    assert db.get_balance(1) == 1000
+
+
+def test_bet_again(db, monkeypatch, quick_draw):
+    async def rebuild(custom_id):
+        item = crypto.BetAgain
+        return await item.from_custom_id(None, None, item.__discord_ui_compiled_template__.fullmatch(custom_id))
+    again = asyncio.run(rebuild("crypto:again:1:BTC:1:300:1"))
+    assert (again.user_id, again.coin, again.up, again.bet, again.minutes) == (1, "BTC", True, 300, 1)
+
+    db.set_balance(2, 1000)
+    stranger = make_interaction(2, done=False)
+    asyncio.run(again.callback(stranger))
+    assert "someone else's bet" in stranger.response.send_message.call_args.args[0]
+    assert db.get_balance(2) == 1000
+
+    monkeypatch.setattr(crypto_feed, "feed", FakeFeed(100.0, 101.0))
+    db.set_balance(1, 1000)
+    asyncio.run(again.callback(make_interaction(1, done=False)))
+    assert db.get_balance(1) == 1000 - 300 + 570
+
+    gone = asyncio.run(rebuild("crypto:again:1:PEPE:1:300:1"))
+    owner = make_interaction(1, done=False)
+    asyncio.run(gone.callback(owner))
+    assert "can't be made anymore" in owner.response.send_message.call_args.args[0]
+
+
+def test_a_big_bet_from_the_form_asks_first(db):
+    db.set_balance(1, 10_000)
+    interaction = submit(form_for(), amount="all")
+    assert "bet **10,000**" in interaction.response.send_message.call_args.args[0]
+    assert db.get_balance(1) == 10_000
 
 
 # ---------- the cards ----------

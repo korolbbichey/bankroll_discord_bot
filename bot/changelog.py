@@ -25,6 +25,11 @@ class Entry:
 
 # Newest first.
 CHANGELOG: list[Entry] = [
+    Entry("2026-12-01-crypto-buttons", "2026-12-01", "Faster crypto bets and HBAR", (
+        "🪙 `/crypto market` has a button for every coin: press one, pick up or down and bet",
+        "🆕 You can now bet on **HBAR** (Hedera) too",
+        "🔁 A finished bet has a **Bet again** button for the same bet in one press",
+    )),
     Entry("2026-11-28-crypto-chart", "2026-11-28", "Exchange-style crypto charts", (
         "🕯️ `/crypto bet` now shows candles with a price scale, like on an exchange",
     )),

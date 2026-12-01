@@ -6,11 +6,16 @@ The card is redrawn every LIVE_EDIT_SECONDS until the end; the closing price is 
 A right guess pays CRYPTO_PAYOUT times the bet, an unchanged price returns it, and if no price comes
 the bet is refunded. Bets left running by a restart are refunded at startup.
 A command's reply can only be edited for 15 minutes, hence the 10-minute limit on bets.
+
+Bets can also be placed without typing the command: /crypto market has a button per coin that opens a short form
+(direction, bet, length), and a finished bet has a "Bet again" button. Both are DynamicItems, so they keep
+working on old messages after the bot restarts.
 """
 
 import asyncio
 import io
 import logging
+import re
 import time
 
 import discord
@@ -19,9 +24,9 @@ from discord import app_commands
 from ..config import CRYPTO_COINS, CRYPTO_DURATIONS, CRYPTO_MAX_BET, CRYPTO_MAX_OPEN, CRYPTO_PAYOUT
 from ..crypto_card import COINS, BetCard, history_minutes, price_text, render_bet_card, render_market_card
 from .. import crypto_feed
-from ..database import crypto_crowd, get_balance, open_crypto_bet, set_crypto_entry, settle_crypto_bet
+from ..database import crypto_crowd, get_balance, last_crypto_bet, open_crypto_bet, set_crypto_entry, settle_crypto_bet
 from ..progression import send_notice, track_game
-from ..utils import DRAW_SLOTS, Bet, confirm_big_bet, fmt, validate_bet
+from ..utils import DRAW_SLOTS, Bet, InvalidBet, confirm_big_bet, fmt, parse_bet, validate_bet
 
 logger = logging.getLogger(__name__)
 
@@ -72,15 +77,117 @@ def text_embed(card: BetCard) -> discord.Embed:
     return discord.Embed(title=title, description="\n".join(lines), color=color)
 
 
-async def show(interaction: discord.Interaction, card: BetCard):
+async def show(interaction: discord.Interaction, card: BetCard, view: discord.ui.View | None = None):
     """Draw the card into the reply; text if drawing fails."""
     try:
         file = await draw(render_bet_card, card)
     except Exception:
         logger.exception("Failed to draw the crypto card, sending text instead")
-        await interaction.edit_original_response(embed=text_embed(card), attachments=[])
+        await interaction.edit_original_response(embed=text_embed(card), attachments=[], view=view)
         return
-    await interaction.edit_original_response(content=None, embed=None, attachments=[file])
+    await interaction.edit_original_response(content=None, embed=None, attachments=[file], view=view)
+
+
+async def place(interaction: discord.Interaction, coin: str, up: bool, bet: int, minutes: int):
+    """Start a bet from the form or the "Bet again" button, asking first if it's a big share of the balance."""
+    def start(i):
+        return start_crypto_bet(i, coin, up, bet, minutes)
+    if not await confirm_big_bet(interaction, bet, start):
+        await start(interaction)
+
+
+class BetForm(discord.ui.Modal):
+    """Direction, bet and length for one coin. The bet and length start as the player's last crypto bet."""
+
+    def __init__(self, coin: str, balance: int, last: tuple[int, int] | None):
+        super().__init__(title=f"Bet on {coin} · {COINS[coin][0]}"[:45])
+        self.coin = coin
+        self.direction = discord.ui.Select(options=[
+            discord.SelectOption(label="Up", value="up", emoji="⬆️", description="Higher when the bet ends"),
+            discord.SelectOption(label="Down", value="down", emoji="⬇️", description="Lower when the bet ends")])
+        self.amount = discord.ui.TextInput(placeholder="500, 2.5k, all or half", max_length=20,
+                                           default=str(last[0]) if last else None)
+        length = last[1] if last and last[1] in CRYPTO_DURATIONS else 5
+        self.minutes = discord.ui.Select(options=[
+            discord.SelectOption(label=f"{m} minute{'s' if m != 1 else ''}", value=str(m), default=m == length)
+            for m in CRYPTO_DURATIONS])
+        self.add_item(discord.ui.Label(text="Direction", component=self.direction))
+        self.add_item(discord.ui.Label(text="Bet", description=f"Balance {fmt(balance)} · "
+                                       f"up to {fmt(CRYPTO_MAX_BET)} · wins pay {CRYPTO_PAYOUT:g}x",
+                                       component=self.amount))
+        self.add_item(discord.ui.Label(text="Ends in", component=self.minutes))
+
+    async def on_submit(self, interaction: discord.Interaction):
+        try:
+            bet = parse_bet(self.amount.value, get_balance(interaction.user.id))
+        except InvalidBet as error:
+            await interaction.response.send_message(str(error), ephemeral=True)
+            return
+        await place(interaction, self.coin, self.direction.values[0] == "up", bet, int(self.minutes.values[0]))
+
+
+class CoinButton(discord.ui.DynamicItem[discord.ui.Button], template=r"crypto:pick:(?P<coin>[A-Z0-9]+)"):
+    """A coin's button under /crypto market: it opens the bet form. Buttons, not a menu: a menu doesn't react
+    when the same coin is picked twice in a row."""
+
+    def __init__(self, coin: str, row: int | None = None, disabled: bool = False):
+        self.coin = coin
+        super().__init__(discord.ui.Button(label=coin, style=discord.ButtonStyle.secondary, disabled=disabled,
+                                           custom_id=f"crypto:pick:{coin}"), row=row)
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match: re.Match[str]):
+        return cls(match["coin"])
+
+    async def callback(self, interaction: discord.Interaction):
+        if self.coin not in CRYPTO_COINS:  # a coin taken off the list since the market was shown
+            await interaction.response.send_message(
+                f"❌ {self.coin} can't be bet on anymore. Open `/crypto market` again.", ephemeral=True)
+            return
+        user_id = interaction.user.id
+        await interaction.response.send_modal(BetForm(self.coin, get_balance(user_id), last_crypto_bet(user_id)))
+
+
+class BetAgain(discord.ui.DynamicItem[discord.ui.Button],
+               template=r"crypto:again:(?P<user>\d+):(?P<coin>[A-Z0-9]+):(?P<up>[01]):(?P<bet>\d+):(?P<minutes>\d+)"):
+    """The button on a finished bet: the same coin, direction, bet and length again. Only for the bet's owner."""
+
+    def __init__(self, user_id: int, coin: str, up: bool, bet: int, minutes: int):
+        self.user_id, self.coin, self.up, self.bet, self.minutes = user_id, coin, up, bet, minutes
+        super().__init__(discord.ui.Button(
+            label=f"Bet again: {coin} {'up' if up else 'down'} · {fmt(bet)}", emoji="🔁",
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"crypto:again:{user_id}:{coin}:{int(up)}:{bet}:{minutes}"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match: re.Match[str]):
+        return cls(int(match["user"]), match["coin"], match["up"] == "1", int(match["bet"]), int(match["minutes"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message(
+                "🔁 This button repeats someone else's bet. Pick a coin in `/crypto market` to make your own.",
+                ephemeral=True)
+            return
+        if self.coin not in CRYPTO_COINS or self.minutes not in CRYPTO_DURATIONS:
+            await interaction.response.send_message("❌ This bet can't be made anymore. Try `/crypto market`.",
+                                                    ephemeral=True)
+            return
+        await place(interaction, self.coin, self.up, self.bet, self.minutes)
+
+
+def market_view(coins: list[str], paused: set[str]) -> discord.ui.View:
+    """A button per coin, three to a row like the tiles on the market card. Paused coins' buttons are greyed out."""
+    view = discord.ui.View(timeout=None)
+    for n, coin in enumerate(coins[:25]):
+        view.add_item(CoinButton(coin, row=n // 3 if len(coins) <= 15 else None, disabled=coin in paused))
+    return view
+
+
+def again_view(user_id: int, card: BetCard) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    view.add_item(BetAgain(user_id, card.coin, card.up, card.bet, card.minutes))
+    return view
 
 
 async def start_crypto_bet(interaction: discord.Interaction, coin: str, up: bool, bet: int, minutes: int):
@@ -157,7 +264,7 @@ async def start_crypto_bet(interaction: discord.Interaction, coin: str, up: bool
         refresh(close_point[0])
         card.status, card.close, card.balance = status, close, balance
         card.winnings = payout - bet if status == "won" else bet if status == "lost" else 0
-        await show(interaction, card)
+        await show(interaction, card, again_view(user_id, card))
         await send_notice(interaction, progress)
     except Exception:
         if not settled:
@@ -186,15 +293,16 @@ def setup(client):
         since = time.time() - 60 * 60
         series = {coin: feed.since(coin, since) for coin in CRYPTO_COINS}
         paused = {coin for coin in CRYPTO_COINS if not feed.is_trading(coin)}
+        view = market_view(list(series), paused)
         try:
             file = await draw(lambda data: render_market_card(*data), (series, paused))
         except Exception:
             logger.exception("Failed to draw the crypto market, sending text instead")
             lines = [f"**{coin}** {price_text(points[-1][1])}" for coin, points in series.items() if points]
             await interaction.followup.send(embed=discord.Embed(title="📈 Crypto market", description="\n".join(lines),
-                                                                color=discord.Color.gold()))
+                                                                color=discord.Color.gold()), view=view)
             return
-        await interaction.followup.send(file=file)
+        await interaction.followup.send(file=file, view=view)
 
     @crypto.command(name="bet", description=f"Will the price go up or down? Win {CRYPTO_PAYOUT:g}x your bet")
     @app_commands.describe(coin="The coin", direction="Up or down from now", bet="Coins to bet: a number, all or half",
@@ -214,3 +322,4 @@ def setup(client):
             await start(interaction)
 
     client.tree.add_command(crypto)
+    client.add_dynamic_items(CoinButton, BetAgain)
