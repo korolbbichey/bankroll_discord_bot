@@ -19,8 +19,7 @@ NOTICE_MAX_LINES = 8
 UPDATES_SHOWN = 5
 KINDS = ("major", "minor", "patch")
 # A teaser of the next big update, shown at the top of /updates. None when there's nothing to tease.
-COMING_SOON: str | None = ("💼 **Bankroll Markets.** Buy real crypto and stocks at their live price, hold them in "
-                           "your own portfolio and watch your profit grow. Coming in v3.0")
+COMING_SOON: str | None = None
 
 
 @dataclass(frozen=True)

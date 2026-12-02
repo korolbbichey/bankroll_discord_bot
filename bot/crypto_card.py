@@ -481,9 +481,10 @@ def render_portfolio_card(card: PortfolioCard) -> bytes:
     x = 40
     for n, (coin, part) in enumerate(parts):
         w = (W - 80) * part / total
+        gap = 3 if n < len(parts) - 1 and w > 6 else 0  # a sliver gets no gap, or it would end before it starts
         if w >= 1:
             fill = CASH if coin == "cash" else ASSETS.get(coin, ("", MUTED))[1]
-            draw.rectangle((x * S, top * S, (x + w - (3 if n < len(parts) - 1 else 0)) * S, (top + 12) * S), fill=fill)
+            draw.rectangle((x * S, top * S, (x + w - gap) * S, (top + 12) * S), fill=fill)
         x += w
     x = 40
     for coin, part in parts:
@@ -555,18 +556,21 @@ def render_trade_card(card: TradeCard) -> bytes:
         big = f"{signed(profit)} {'profit' if profit >= 0 else 'loss'}"
         big_color = GREEN if profit >= 0 else RED
         paid = card.coins - profit
-        bought_at = f"{price_text(card.avg_price)} → " if card.avg_price else ""
-        cells = [("SOLD", f"{amount_text(card.amount)} {card.coin}"),
-                 ("AVG BUY → PRICE" if card.avg_price else "PRICE", bought_at + price_text(card.price)),
-                 ("RECEIVED", f"{card.coins:,} (fee {card.fee:,})"), ("BALANCE", f"{card.balance:,}")]
+        cells = [("SOLD", f"{amount_text(card.amount)} {card.coin}")]
+        if card.avg_price:
+            cells.append(("BOUGHT AT", price_text(card.avg_price)))
+        cells += [("SOLD AT", price_text(card.price)), ("RECEIVED", f"{card.coins:,} (fee {card.fee:,})"),
+                  ("BALANCE", f"{card.balance:,}")]
         note = f"{profit / paid * 100:+.1f}% on this coin" if paid > 0 else ""
         if card.held > 0:
             note = (note + " · " if note else "") + f"{amount_text(card.held)} {card.coin} left"
     _text(draw, (40, 150), big, 46, big_color)
     _panel(img, (40, 222, W - 40, 290))
     draw = ImageDraw.Draw(img)
+    step = (W - 80 - 56) / len(cells)  # 4 cells of 216 px, 5 of 173
+    size = 18 if len(cells) <= 4 else 17
     for n, (label, value) in enumerate(cells):
-        _text(draw, (68 + n * 220, 240), label, 13, MUTED, "SemiBold")
-        _text(draw, (68 + n * 220, 262), value, 18, TEXT, "SemiBold")
+        _text(draw, (68 + n * step, 240), label, 13, MUTED, "SemiBold")
+        _text(draw, (68 + n * step, 262), value, size, TEXT, "SemiBold")
     _text(draw, (W - 40, 70), note, 16, MUTED, "Medium", "rm")
     return _png(img)

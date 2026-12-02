@@ -369,7 +369,9 @@ def test_portfolio_cards_draw():
     holdings = [Holding("BTC", 0.0412, 57_900, 2385, 60_555.41), Holding("DOGE", 25_000, 0.0644, 1610, 0.05912),
                 Holding("HBAR", 30_000, 0.0481, 1443, None)]
     history = [(now - 7 * 86400 + h * 3600, 11_000 + h * 5) for h in range(7 * 24)]
-    for card in (portfolio_card(holdings, history), portfolio_card(holdings), portfolio_card([])):
+    slivers = [Holding("NVDA", 0.64325, 155.46, 100, 153.9), Holding("BTC", 0.0008248, 60_013.4, 50, 60_050.0)]
+    for card in (portfolio_card(holdings, history), portfolio_card(holdings), portfolio_card([]),
+                 PortfolioCard("Player", 49_948, slivers, [], now)):  # holdings far smaller than the cash
         assert Image.open(io.BytesIO(render_portfolio_card(card))).width == 1000
 
 
