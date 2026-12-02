@@ -8,10 +8,12 @@ import pytest
 from PIL import Image
 
 import main
-from bot import crypto_feed
-from bot.crypto_card import (Holding, PortfolioCard, TradeCard, amount_text, render_portfolio_card,
-                             render_trade_card)
+from bot import crypto_feed, markets, stock_feed
+from bot.config import STOCKS
+from bot.crypto_card import (Holding, PortfolioCard, TradeCard, amount_text, render_market_card,
+                             render_portfolio_card, render_trade_card)
 from bot.games import crypto, portfolio
+from bot.stock_feed import StockFeed
 from bot.utils import InvalidBet
 
 from conftest import make_interaction
@@ -192,7 +194,7 @@ def test_parse_sell():
 def test_sell_button_without_crypto(db):
     interaction = make_interaction(1, done=False)
     asyncio.run(portfolio.TradeButton("sell").callback(interaction))
-    assert "don't have any crypto" in interaction.response.send_message.call_args.args[0]
+    assert "don't have anything" in interaction.response.send_message.call_args.args[0]
 
 
 def test_trade_form(db, feed, quick_draw):
@@ -201,7 +203,8 @@ def test_trade_form(db, feed, quick_draw):
     interaction.response.send_modal = AsyncMock()
     asyncio.run(portfolio.TradeButton("buy").callback(interaction))
     form = interaction.response.send_modal.call_args.args[0]
-    assert len(form.coin.options) == len(crypto.CRYPTO_COINS)
+    assert len(form.coin.options) == len(crypto.CRYPTO_COINS) + len(STOCKS)
+    assert form.coin.options[-1].description == "Stock"
     form.coin._values, form.amount._value = ["DOGE"], "half"
     asyncio.run(form.on_submit(make_interaction(1, done=False)))
     assert db.get_balance(1) == 500 and db.get_holdings(1)[0][0] == "DOGE"
@@ -232,6 +235,122 @@ def test_crypto_has_buy_and_sell(db):
         crypto.setup(client)
         return sorted(command.name for command in client.tree.get_command("crypto").commands)
     assert asyncio.run(go()) == ["bet", "buy", "market", "sell"]
+
+
+# ---------- stocks ----------
+
+def test_a_stock_is_open_only_while_its_quotes_move():
+    feed = StockFeed(["NVDA", "AAPL"])
+    feed.trading = {"NVDA", "AAPL"}
+    now = 10_000.0
+    feed.note_quotes({"NVDA": 150.0, "AAPL": 350.0}, now - 20)
+    feed.add({"NVDA": 150.0, "AAPL": 350.0}, now - 20)
+    assert not feed.is_open("NVDA", now), "the first quote after a start proves nothing"
+    feed.note_quotes({"NVDA": 150.1, "AAPL": 350.0}, now - 10)
+    feed.add({"NVDA": 150.1, "AAPL": 350.0}, now - 10)
+    assert feed.is_open("NVDA", now) and not feed.is_open("AAPL", now)
+    assert not feed.is_open("NVDA", now + stock_feed.QUIET_SECONDS), "quiet for 10 minutes: closed"
+    feed.trading = {"AAPL"}
+    assert not feed.is_open("NVDA", now), "the pair isn't online"
+
+
+def test_the_quotes_of_a_stock_are_the_middle_of_bid_and_ask():
+    class Reply:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def raise_for_status(self):
+            pass
+
+        async def json(self, content_type=None):
+            return {"error": [], "result": {
+                "NVDAxUSD": {"b": ["156.30", "1", "1"], "a": ["156.40", "1", "1"]},
+                "AAPLxUSD": {"b": ["340.00", "1", "1"], "a": ["352.00", "1", "1"]}}}  # a 3.5% spread
+
+    class Session:
+        def get(self, url, params):
+            assert params["asset_class"] == "tokenized_asset" and "NVDAxUSD" in params["pair"]
+            return Reply()
+    quotes = asyncio.run(stock_feed.fetch_quotes(Session(), ["NVDA", "AAPL", "TSLA"]))
+    assert quotes == {"NVDA": 156.35}, "a wide spread doesn't count, a missing stock is left out"
+
+
+def test_every_stock_has_a_market(monkeypatch):
+    assert markets.feed_for("NVDA") is stock_feed.feed and markets.feed_for("BTC") is crypto_feed.feed
+    assert markets.feed_for("PEPE") is None
+    assert not set(STOCKS) & set(crypto.CRYPTO_COINS)
+
+
+@pytest.fixture
+def stocks(monkeypatch):
+    feed = Feed({"NVDA": 150.0, "AAPL": 350.0}, paused={"AAPL"})
+    monkeypatch.setattr(stock_feed, "feed", feed)
+    return feed
+
+
+def test_buy_and_sell_a_stock(db, feed, stocks, quick_draw):
+    db.set_balance(1, 2000)
+    asyncio.run(portfolio.buy(make_interaction(1, done=False), "NVDA", 1500))
+    assert db.get_holdings(1)[0][:2] == ("NVDA", 9.9)
+    asyncio.run(portfolio.sell(make_interaction(1, done=False), "NVDA", "all"))
+    assert db.get_holdings(1) == [] and db.get_balance(1) == 500 + 1485 - 15
+
+
+def test_a_closed_stock_cant_be_traded(db, feed, stocks):
+    db.set_balance(1, 2000)
+    interaction = make_interaction(1, done=False)
+    asyncio.run(portfolio.buy(interaction, "AAPL", 500))
+    assert "market is closed" in interaction.response.send_message.call_args.args[0]
+    assert db.get_balance(1) == 2000
+
+
+def test_stock_market_and_its_buttons(db, feed, stocks, quick_draw):
+    view = portfolio.stock_market_view(["NVDA", "AAPL"], closed={"AAPL"})
+    assert [(i.item.custom_id, i.item.disabled) for i in view.children] == [("stocks:pick:NVDA", False),
+                                                                            ("stocks:pick:AAPL", True)]
+    db.set_balance(1, 1000)
+    db.buy_crypto(1, "NVDA", 100, 150.0)
+    interaction = make_interaction(1, done=False)
+    interaction.response.send_modal = AsyncMock()
+    asyncio.run(portfolio.StockButton("NVDA").callback(interaction))
+    form = interaction.response.send_modal.call_args.args[0]
+    assert [o.value for o in form.action.options] == ["buy", "sell"]
+    form.action._values, form.amount._value = ["sell"], "all"
+    asyncio.run(form.on_submit(make_interaction(1, done=False)))
+    assert db.get_holdings(1) == []
+
+    closed = make_interaction(1, done=False)
+    asyncio.run(portfolio.StockButton("AAPL").callback(closed))
+    assert "market is closed" in closed.response.send_message.call_args.args[0]
+
+
+def test_stock_commands(db, stocks, quick_draw, monkeypatch):
+    real = StockFeed()
+    real.add({s: 100.0 for s in STOCKS}, time.time())
+    monkeypatch.setattr(stock_feed, "feed", real)
+
+    async def go():
+        client = main.BankRollBot()
+        portfolio.setup(client)
+        group = client.tree.get_command("stocks")
+        interaction = make_interaction(1, done=False)
+        await group.get_command("market").callback(interaction)
+        return sorted(c.name for c in group.commands), interaction
+    names, interaction = asyncio.run(go())
+    assert names == ["buy", "market", "sell"]
+    sent = interaction.followup.send.call_args.kwargs
+    assert sent["file"].filename == "stocks.png"
+    assert all(item.item.disabled for item in sent["view"].children), "no live quotes yet: every market closed"
+
+
+def test_stock_market_card_draws():
+    now = time.time()
+    png = render_market_card({"NVDA": [(now - 60, 150.0), (now, 151.0)], "AAPL": [(now, 350.0)], "GLD": []},
+                             {"AAPL", "GLD"}, "STOCK MARKET", "subtitle", "CLOSED", "Market closed")
+    assert Image.open(io.BytesIO(png)).width == 1000
 
 
 # ---------- the cards ----------

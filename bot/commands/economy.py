@@ -22,7 +22,7 @@ from ..database import (
     claim_bailout, get_leaderboard_row, get_user_profile, record_coin_event, transfer, save_username, get_player_progress, get_game_stats, get_badges,
     get_pay_stats, crypto_value,
 )
-from .. import crypto_feed
+from .. import markets
 from ..leaderboard_card import LeaderboardEntry, render_leaderboard_card
 from ..profile_card import CardData, render_profile_card
 from ..utils import fmt, display_name, avatar_hash, DRAW_SLOTS
@@ -41,8 +41,8 @@ AVATAR_TIMEOUT = 3  # seconds per avatar
 
 
 def crypto_prices() -> dict[str, float]:
-    """Last known coin prices: the leaderboard and ranks count crypto at them (net worth = balance + crypto)."""
-    return crypto_feed.feed.prices()
+    """Last known prices: the leaderboard and ranks count crypto and stocks at them (net worth = balance + them)."""
+    return markets.prices()
 
 logger = logging.getLogger(__name__)
 
@@ -180,8 +180,8 @@ def setup(client):
         status, user_balance = claim_bailout(interaction.user.id, crypto_value=held)
         if status == "has_crypto":
             await interaction.response.send_message(
-                f"❌ Bailouts are only for empty wallets. Your crypto is worth 💰 {fmt(int(held))}: "
-                "sell some with `/crypto sell`.", ephemeral=True)
+                f"❌ Bailouts are only for empty wallets. Your investments are worth 💰 {fmt(int(held))}: "
+                "sell some with `/crypto sell` or `/stocks sell`.", ephemeral=True)
         elif status == "has_coins":
             await interaction.response.send_message(
                 f"❌ Bailouts are only for empty wallets. You still have 💰 {fmt(user_balance)}.", ephemeral=True)

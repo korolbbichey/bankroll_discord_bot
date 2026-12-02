@@ -1,10 +1,11 @@
 """
-Holding real crypto: /crypto buy, /crypto sell and /portfolio.
+Holding real crypto and stocks: /crypto buy and sell, /stocks buy and sell, /portfolio.
 
-Coins are bought and sold at their real Binance price, 1 bot coin = $1, with a CRYPTO_TRADE_FEE on every buy
-and sell (see config for why). Like a bet's entry, a trade's price is the first price seen *after* the command,
-so a faster price elsewhere doesn't help. Trades only happen while prices are fresh and the pair is trading.
-Every hour the net worth of everyone holding crypto is saved for the portfolio's 7-day chart.
+Coins and stocks are bought and sold at their real price (Binance for crypto, Kraken's xStocks for stocks, see
+bot/markets.py), 1 bot coin = $1, with a CRYPTO_TRADE_FEE on every buy and sell (see config for why). Like a
+bet's entry, a trade's price is the first price seen *after* the command, so a faster price elsewhere doesn't
+help. Trades only happen while prices are fresh and the market is open (for stocks: live quotes).
+Every hour the net worth of everyone holding anything is saved for the portfolio's 7-day chart.
 """
 
 import asyncio
@@ -17,28 +18,31 @@ from datetime import datetime, timedelta, timezone
 import discord
 from discord import app_commands
 
-from ..config import CRYPTO_COINS, CRYPTO_MIN_TRADE, CRYPTO_TRADE_FEE, MAX_BET
-from ..crypto_card import (COINS, Holding, PortfolioCard, TradeCard, amount_text, price_text, render_portfolio_card,
-                           render_trade_card)
-from .. import crypto_feed
+from ..config import CRYPTO_MIN_TRADE, CRYPTO_TRADE_FEE, MAX_BET, STOCKS
+from ..crypto_card import (ASSETS, Holding, PortfolioCard, TradeCard, amount_text, price_text, render_market_card,
+                           render_portfolio_card, render_trade_card)
+from .. import crypto_feed, markets, stock_feed
 from ..database import (buy_crypto, get_balance, get_holdings, get_worth_history, record_worths, sell_crypto)
-from ..utils import DRAW_SLOTS, InvalidBet, display_name, fmt, parse_bet
+from ..utils import DRAW_SLOTS, Bet, InvalidBet, display_name, fmt, parse_bet
 
 logger = logging.getLogger(__name__)
 
 PRICE_WAIT = 20  # seconds to wait for the trade's price before giving up (nothing is taken)
-UNAVAILABLE = "📉 Crypto prices aren't available right now, so nothing was bought or sold. Try again in a minute."
+UNAVAILABLE = "📉 Prices aren't available right now, so nothing was bought or sold. Try again in a minute."
 
 
-def can_trade(coin: str) -> str | None:
-    """Why this coin can't be traded right now, or None."""
-    feed = crypto_feed.feed
-    if coin not in CRYPTO_COINS:
-        return f"❌ {coin} can't be traded anymore."
+def can_trade(symbol: str) -> str | None:
+    """Why this coin or stock can't be traded right now, or None."""
+    feed = markets.feed_for(symbol)
+    if feed is None:
+        return f"❌ {symbol} can't be traded anymore."
     if not feed.is_fresh():
         return UNAVAILABLE
-    if not feed.is_trading(coin):
-        return f"⏸️ Trading of {coin} is paused on the exchange right now. Try another coin or come back later."
+    if not feed.is_trading(symbol):
+        if markets.is_stock(symbol):
+            return (f"📴 The {symbol} market is closed right now (its quotes aren't live: a weekend, a US holiday "
+                    "or a pause). You can still see it in `/portfolio`. Try again later.")
+        return f"⏸️ Trading of {symbol} is paused on the exchange right now. Try another coin or come back later."
     return None
 
 
@@ -67,7 +71,7 @@ async def buy(interaction: discord.Interaction, coin: str, coins: int):
         await interaction.response.send_message(problem, ephemeral=True)
         return
     await interaction.response.defer(thinking=True)
-    point = await crypto_feed.feed.price_after(coin, time.time(), PRICE_WAIT)
+    point = await markets.feed_for(coin).price_after(coin, time.time(), PRICE_WAIT)
     if point is None:
         await interaction.edit_original_response(content=UNAVAILABLE)
         return
@@ -108,7 +112,7 @@ async def sell(interaction: discord.Interaction, coin: str, how: str):
         await interaction.response.send_message(problem, ephemeral=True)
         return
     await interaction.response.defer(thinking=True)
-    point = await crypto_feed.feed.price_after(coin, time.time(), PRICE_WAIT)
+    point = await markets.feed_for(coin).price_after(coin, time.time(), PRICE_WAIT)
     if point is None:
         await interaction.edit_original_response(content=UNAVAILABLE)
         return
@@ -130,7 +134,7 @@ async def sell(interaction: discord.Interaction, coin: str, how: str):
 # ---------- /portfolio ----------
 
 def portfolio_card(user: discord.abc.User) -> PortfolioCard:
-    prices = crypto_feed.feed.prices()
+    prices = markets.prices()
     now = time.time()
     holdings = [Holding(coin, amount, avg_price, cost, prices.get(coin))
                 for coin, amount, avg_price, cost in get_holdings(user.id)]
@@ -143,21 +147,26 @@ def portfolio_text(card: PortfolioCard) -> str:
     lines = [f"**{card.name}'s portfolio** · 💰 Cash {fmt(card.balance)}"]
     for h in card.holdings:
         lines.append(f"**{h.coin}** {amount_text(h.amount)} · worth {fmt(int(h.value))} · paid {fmt(round(h.cost))}")
-    return "\n".join(lines) if card.holdings else lines[0] + "\nNo crypto yet. Buy some with `/crypto buy`."
+    return "\n".join(lines) if card.holdings else lines[0] + "\nNothing yet. Buy with `/crypto buy` or `/stocks buy`."
+
+
+def asset_option(symbol: str) -> discord.SelectOption:
+    name = ASSETS[symbol][0]
+    return discord.SelectOption(label=f"{symbol} · {name}", value=symbol,
+                                description="Stock" if markets.is_stock(symbol) else "Crypto")
 
 
 class TradeForm(discord.ui.Modal):
-    """Buy: any coin and the coins to spend. Sell: a coin the player holds and how much of it."""
+    """Buy: any coin or stock and the coins to spend. Sell: one the player holds and how much of it."""
 
-    def __init__(self, side: str, coins: list[str], balance: int):
-        super().__init__(title="Buy crypto" if side == "buy" else "Sell crypto")
+    def __init__(self, side: str, symbols: list[str], balance: int):
+        super().__init__(title="Buy" if side == "buy" else "Sell")
         self.side = side
-        self.coin = discord.ui.Select(options=[
-            discord.SelectOption(label=f"{coin} · {COINS[coin][0]}", value=coin) for coin in coins if coin in COINS])
+        self.coin = discord.ui.Select(options=[asset_option(s) for s in symbols if s in ASSETS][:25])
         self.amount = discord.ui.TextInput(placeholder="500, 2.5k, all or half", max_length=20,
                                            default="all" if side == "sell" else None)
         fee = f"{CRYPTO_TRADE_FEE:.0%} fee"
-        self.add_item(discord.ui.Label(text="Coin", component=self.coin))
+        self.add_item(discord.ui.Label(text="Coin or stock", component=self.coin))
         self.add_item(discord.ui.Label(
             text="Coins to spend" if side == "buy" else "How much to sell",
             description=f"Balance {fmt(balance)} · {fee}" if side == "buy"
@@ -193,14 +202,73 @@ class TradeButton(discord.ui.DynamicItem[discord.ui.Button], template=r"portfoli
     async def callback(self, interaction: discord.Interaction):
         user_id = interaction.user.id
         if self.side == "buy":
-            coins = list(CRYPTO_COINS)
+            symbols = list(markets.SYMBOLS)
         else:
-            coins = [row[0] for row in get_holdings(user_id)]
-            if not coins:
-                await interaction.response.send_message("You don't have any crypto to sell. Press **Buy** first.",
+            symbols = [row[0] for row in get_holdings(user_id)]
+            if not symbols:
+                await interaction.response.send_message("You don't have anything to sell. Press **Buy** first.",
                                                         ephemeral=True)
                 return
-        await interaction.response.send_modal(TradeForm(self.side, coins[:25], get_balance(user_id)))
+        await interaction.response.send_modal(TradeForm(self.side, symbols, get_balance(user_id)))
+
+
+class AssetForm(discord.ui.Modal):
+    """The form behind a stock's button in /stocks market: buy or sell that one stock."""
+
+    def __init__(self, symbol: str, balance: int, held: bool):
+        super().__init__(title=f"{symbol} · {ASSETS[symbol][0]}"[:45])
+        self.symbol = symbol
+        self.action = discord.ui.Select(options=[
+            discord.SelectOption(label="Buy", value="buy", emoji="🟢", default=True,
+                                 description=f"Spend coins on {symbol}")]
+            + ([discord.SelectOption(label="Sell", value="sell", emoji="🔴",
+                                     description=f"Sell {symbol} you hold")] if held else []))
+        self.amount = discord.ui.TextInput(placeholder="500, 2.5k, all or half", max_length=20)
+        self.add_item(discord.ui.Label(text="Buy or sell", component=self.action))
+        self.add_item(discord.ui.Label(
+            text="How much", description=f"Balance {fmt(balance)} · {CRYPTO_TRADE_FEE:.0%} fee · selling: all, half "
+                                         "or the coins' worth", component=self.amount))
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if self.action.values[0] == "sell":
+            await sell(interaction, self.symbol, self.amount.value)
+            return
+        try:
+            coins = parse_bet(self.amount.value, get_balance(interaction.user.id))
+        except InvalidBet as error:
+            await interaction.response.send_message(str(error), ephemeral=True)
+            return
+        await buy(interaction, self.symbol, coins)
+
+
+class StockButton(discord.ui.DynamicItem[discord.ui.Button], template=r"stocks:pick:(?P<symbol>[A-Z0-9.]+)"):
+    """A stock's button under /stocks market: it opens the buy/sell form for that stock."""
+
+    def __init__(self, symbol: str, row: int | None = None, disabled: bool = False):
+        self.symbol = symbol
+        super().__init__(discord.ui.Button(label=symbol, style=discord.ButtonStyle.secondary, disabled=disabled,
+                                           custom_id=f"stocks:pick:{symbol}"), row=row)
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match: re.Match[str]):
+        return cls(match["symbol"])
+
+    async def callback(self, interaction: discord.Interaction):
+        problem = can_trade(self.symbol)
+        if problem:
+            await interaction.response.send_message(problem, ephemeral=True)
+            return
+        user_id = interaction.user.id
+        held = any(row[0] == self.symbol for row in get_holdings(user_id))
+        await interaction.response.send_modal(AssetForm(self.symbol, get_balance(user_id), held))
+
+
+def stock_market_view(stocks: list[str], closed: set[str]) -> discord.ui.View:
+    """A button per stock, three to a row like the market card's tiles. Closed markets' buttons are greyed out."""
+    view = discord.ui.View(timeout=None)
+    for n, stock in enumerate(stocks[:25]):
+        view.add_item(StockButton(stock, row=n // 3 if len(stocks) <= 15 else None, disabled=stock in closed))
+    return view
 
 
 def portfolio_view() -> discord.ui.View:
@@ -211,23 +279,25 @@ def portfolio_view() -> discord.ui.View:
 
 
 async def keep_worth_history():
-    """Background task: on every full hour, save the net worth of everyone holding crypto."""
+    """
+    Background task: on every full hour, save the net worth of everyone holding something. Stocks count at their
+    last live price, which is right even while their market is closed.
+    """
     while True:
         now = time.time()
         await asyncio.sleep(3600 - now % 3600 + 5)
-        feed = crypto_feed.feed
-        if not feed.is_fresh():
+        if not crypto_feed.feed.is_fresh():
             continue
         try:
-            await asyncio.to_thread(record_worths, feed.prices())
+            await asyncio.to_thread(record_worths, markets.prices())
         except Exception:
             logger.exception("Couldn't save the hourly net worths")
 
 
 def setup(client):
-    """Setup /portfolio and the Buy and Sell buttons. /crypto buy and sell are added in games/crypto.py."""
+    """Setup /portfolio, /stocks and the buttons. /crypto buy and sell are added in games/crypto.py."""
 
-    @client.tree.command(name="portfolio", description="Your crypto: what it's worth now and your profit")
+    @client.tree.command(name="portfolio", description="Your crypto and stocks: what they're worth and your profit")
     @app_commands.describe(user="Whose portfolio (leave empty for yours)")
     async def portfolio(interaction: discord.Interaction, user: discord.User = None):
         target = user or interaction.user
@@ -235,4 +305,44 @@ def setup(client):
         card = portfolio_card(target)
         await send_card(interaction, render_portfolio_card, card, portfolio_text(card), portfolio_view())
 
-    client.add_dynamic_items(TradeButton)
+    stocks = app_commands.Group(name="stocks", description="Buy and hold real US stocks")
+    stock_choices = [app_commands.Choice(name=f"{s} · {ASSETS[s][0]}", value=s) for s in STOCKS]
+
+    @stocks.command(name="market", description="Live prices of every stock you can buy")
+    async def market(interaction: discord.Interaction):
+        feed = stock_feed.feed
+        if not feed.is_fresh():
+            await interaction.response.send_message(UNAVAILABLE, ephemeral=True)
+            return
+        await interaction.response.defer(thinking=True)
+        series = {stock: feed.since(stock, time.time() - 60 * 60) for stock in STOCKS}
+        closed = {stock for stock in STOCKS if not feed.is_trading(stock)}
+        view = stock_market_view(list(series), closed)
+        try:
+            async with DRAW_SLOTS:
+                png = await asyncio.to_thread(render_market_card, series, closed, "STOCK MARKET",
+                                              "Live prices · last hour · press a stock below to trade", "CLOSED",
+                                              "Market closed: no live quotes")
+        except Exception:
+            logger.exception("Failed to draw the stock market, sending text instead")
+            lines = [f"**{s}** {price_text(p[-1][1])}{' · closed' if s in closed else ''}"
+                     for s, p in series.items() if p]
+            await interaction.followup.send(embed=discord.Embed(title="📈 Stock market", description="\n".join(lines),
+                                                                color=discord.Color.gold()), view=view)
+            return
+        await interaction.followup.send(file=discord.File(io.BytesIO(png), filename="stocks.png"), view=view)
+
+    @stocks.command(name="buy", description="Buy a real stock at its live price and hold it (1 coin = $1)")
+    @app_commands.describe(stock="The stock", coins="Coins to spend: a number, all or half")
+    @app_commands.choices(stock=stock_choices)
+    async def buy_command(interaction: discord.Interaction, stock: app_commands.Choice[str], coins: Bet):
+        await buy(interaction, stock.value, coins)
+
+    @stocks.command(name="sell", description="Sell a stock you hold at its live price")
+    @app_commands.describe(stock="The stock", amount="all, half, or the coins' worth to sell, like 500")
+    @app_commands.choices(stock=stock_choices)
+    async def sell_command(interaction: discord.Interaction, stock: app_commands.Choice[str], amount: str = "all"):
+        await sell(interaction, stock.value, amount)
+
+    client.tree.add_command(stocks)
+    client.add_dynamic_items(TradeButton, StockButton)

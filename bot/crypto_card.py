@@ -25,6 +25,14 @@ COINS = {
     "LINK": ("Chainlink", (55, 91, 210)), "AVAX": ("Avalanche", (232, 65, 66)), "SUI": ("Sui", (77, 162, 255)),
     "HBAR": ("Hedera", (84, 84, 98)),
 }
+# Stocks are drawn like coins: a letter on the company's color.
+STOCK_INFO = {
+    "NVDA": ("Nvidia", (118, 185, 0)), "AAPL": ("Apple", (150, 150, 165)), "GOOGL": ("Alphabet", (66, 133, 244)),
+    "TSLA": ("Tesla", (204, 30, 40)), "SPY": ("S&P 500 ETF", (30, 110, 170)), "QQQ": ("Nasdaq-100 ETF", (0, 160, 200)),
+    "MSTR": ("Strategy", (215, 100, 40)), "SPCX": ("SpaceX", (110, 120, 150)), "HOOD": ("Robinhood", (40, 190, 60)),
+    "GLD": ("Gold ETF", (212, 175, 55)),
+}
+ASSETS = {**COINS, **STOCK_INFO}
 RESULT_COLORS = {"won": GREEN, "lost": RED, "push": MUTED}
 
 
@@ -96,7 +104,7 @@ def _panel(img, box, fill=PANEL, radius=18):
 
 
 def _coin_badge(draw, x, y, r, coin):
-    color = COINS[coin][1]
+    color = ASSETS[coin][1]
     draw.ellipse(((x - r) * S, (y - r) * S, (x + r) * S, (y + r) * S), fill=color)
     draw.ellipse(((x - r + 4) * S, (y - r + 4) * S, (x + r - 4) * S, (y + r - 4) * S), outline=(255, 255, 255, 90),
                  width=2 * S)
@@ -300,16 +308,21 @@ def render_bet_card(card: BetCard) -> bytes:
 
 # ---------- the market overview ----------
 
-def render_market_card(series: dict[str, list[tuple[float, float]]], paused: set[str] = frozenset()) -> bytes:
-    """Every coin's price, its change over the series (the last hour) and a small chart. Paused coins say so."""
+def render_market_card(series: dict[str, list[tuple[float, float]]], paused: set[str] = frozenset(),
+                       title: str = "CRYPTO MARKET", subtitle: str = "Live prices · last hour · press a coin below to bet",
+                       paused_label: str = "PAUSED", paused_text: str = "Trading paused on the exchange") -> bytes:
+    """
+    Every coin's (or stock's) price, its change over the series (the last hour) and a small chart.
+    Paused coins and closed stocks say so, still with their last price.
+    """
     cols = 3
     tile_w, tile_h, gap = 293, 120, 14
     rows = (len(series) + cols - 1) // cols
     height = 120 + rows * tile_h + (rows - 1) * gap + 40
     img = _canvas(height)
     draw = ImageDraw.Draw(img)
-    _text(draw, (40, 46), "CRYPTO MARKET", 32)
-    _text(draw, (40, 88), "Live prices · last hour · press a coin below to bet", 17, MUTED, "Medium")
+    _text(draw, (40, 46), title, 32)
+    _text(draw, (40, 88), subtitle, 17, MUTED, "Medium")
     _text(draw, (W - 40, 60), "LIVE", 18, GREEN, anchor="rm")
     dot_x = W - 40 - _width("LIVE", 18) - 16
     draw.ellipse(((dot_x - 6) * S, 54 * S, (dot_x + 6) * S, 66 * S), fill=GREEN)
@@ -322,14 +335,19 @@ def render_market_card(series: dict[str, list[tuple[float, float]]], paused: set
         _coin_badge(draw, x + 34, y + 36, 20, coin)
         _text(draw, (x + 64, y + 36), coin, 22, anchor="lm")
         if coin in paused:
-            _text(draw, (x + tile_w - 16, y + 36), "PAUSED", 15, MUTED, "SemiBold", "rm")
-            _text(draw, (x + 18, y + 88), "Trading paused on the exchange", 15, MUTED, "Medium", "lm")
+            _text(draw, (x + tile_w - 16, y + 36), paused_label, 15, MUTED, "SemiBold", "rm")
+            if points:
+                _text(draw, (x + 18, y + 88), price_text(points[-1][1]), 19, MUTED, "SemiBold", "lm")
+                _text(draw, (x + tile_w - 16, y + 88), "last price", 14, MUTED, "Medium", "rm")
+            else:
+                _text(draw, (x + 18, y + 88), paused_text, 15, MUTED, "Medium", "lm")
             continue
         if not points:
             _text(draw, (x + 18, y + 88), "no price yet", 17, MUTED, "Medium", "lm")
             continue
         first, last = points[0][1], points[-1][1]
-        change = (last - first) / first * 100 if first else 0.0
+        change = round((last - first) / first * 100, 2) if first else 0.0
+        change = change or 0.0  # no "-0.00%"
         color = GREEN if change >= 0 else RED
         _text(draw, (x + tile_w - 16, y + 36), f"{change:+.2f}%", 17, color, "SemiBold", "rm")
         _text(draw, (x + 18, y + 88), price_text(last), 19, TEXT, "SemiBold", "lm")
@@ -429,8 +447,11 @@ def render_portfolio_card(card: PortfolioCard) -> bytes:
     img = _canvas(height)
     draw = ImageDraw.Draw(img)
     _text(draw, (40, 46), "PORTFOLIO", 32)
-    count = f"{len(holdings)} coin{'s' if len(holdings) != 1 else ''}" if holdings else "no crypto yet"
-    _text(draw, (40, 88), f"{card.name} · {count} · prices live from Binance", 17, MUTED, "Medium")
+    coins = sum(h.coin not in STOCK_INFO for h in holdings)
+    stocks = len(holdings) - coins
+    parts = [f"{n} {word}{'s' if n != 1 else ''}" for n, word in ((coins, "coin"), (stocks, "stock")) if n]
+    count = " and ".join(parts) or "nothing yet"
+    _text(draw, (40, 88), f"{card.name} · {count} · live prices", 17, MUTED, "Medium")
 
     _panel(img, (40, 120, W - 40, 320))
     draw = ImageDraw.Draw(img)
@@ -441,14 +462,14 @@ def render_portfolio_card(card: PortfolioCard) -> bytes:
         color = GREEN if profit >= 0 else RED
         _arrow(draw, 76, 254, 14, profit >= 0, color)
         percent = f" ({profit / cost * 100:+.1f}%)" if cost else ""
-        _text(draw, (90, 254), f"{signed(profit)}{percent} on crypto", 18, color, "SemiBold", "lm")
-    _text(draw, (68, 290), f"Cash {card.balance:,} · in crypto {int(value):,}", 16, MUTED, "Medium", "lm")
+        _text(draw, (90, 254), f"{signed(profit)}{percent} on investments", 18, color, "SemiBold", "lm")
+    _text(draw, (68, 290), f"Cash {card.balance:,} · invested {int(value):,}", 16, MUTED, "Medium", "lm")
     _week_chart(img, (440, 178, W - 70, 280), card, worth)
     draw = ImageDraw.Draw(img)
 
     if not holdings:
-        _text(draw, (40, 360), "No crypto yet. Press Buy or use /crypto buy: your coins follow the real price,", 17,
-              MUTED, "Medium")
+        _text(draw, (40, 360), "Nothing yet. Press Buy, or use /crypto buy or /stocks buy: it all follows the real price,",
+              17, MUTED, "Medium")
         _text(draw, (40, 386), f"1 coin here = $1. Every buy and sell has a {CRYPTO_TRADE_FEE:.0%} fee.", 17,
               MUTED, "Medium")
         return _png(img)
@@ -461,12 +482,12 @@ def render_portfolio_card(card: PortfolioCard) -> bytes:
     for n, (coin, part) in enumerate(parts):
         w = (W - 80) * part / total
         if w >= 1:
-            fill = CASH if coin == "cash" else COINS.get(coin, ("", MUTED))[1]
+            fill = CASH if coin == "cash" else ASSETS.get(coin, ("", MUTED))[1]
             draw.rectangle((x * S, top * S, (x + w - (3 if n < len(parts) - 1 else 0)) * S, (top + 12) * S), fill=fill)
         x += w
     x = 40
     for coin, part in parts:
-        fill = CASH if coin == "cash" else COINS.get(coin, ("", MUTED))[1]
+        fill = CASH if coin == "cash" else ASSETS.get(coin, ("", MUTED))[1]
         label = f"{'Cash' if coin == 'cash' else coin} {part / total:.0%}"
         if x + _width(label, 14, "Medium") + 16 > W - 40:
             break
@@ -474,7 +495,7 @@ def render_portfolio_card(card: PortfolioCard) -> bytes:
         _text(draw, (x + 16, top + 35), label, 14, MUTED, "Medium", "lm")
         x += _width(label, 14, "Medium") + 40
 
-    columns = [("COIN", 40, "la"), ("HOLDING", 330, "ra"), ("AVG BUY", 490, "ra"), ("PRICE", 650, "ra"),
+    columns = [("ASSET", 40, "la"), ("HOLDING", 330, "ra"), ("AVG BUY", 490, "ra"), ("PRICE", 650, "ra"),
                ("VALUE", 800, "ra"), ("PROFIT", W - 40, "ra")]
     y = rows_top - 30
     for label, cx, anchor in columns:
@@ -483,10 +504,10 @@ def render_portfolio_card(card: PortfolioCard) -> bytes:
     for h in holdings:
         draw.line((40 * S, y * S, (W - 40) * S, y * S), fill=GRID, width=S)
         mid = y + 30
-        if h.coin in COINS:
+        if h.coin in ASSETS:
             _coin_badge(draw, 58, mid, 16, h.coin)
         _text(draw, (84, mid), h.coin, 19, TEXT, "Bold", "lm")
-        _text(draw, (84 + _width(h.coin, 19) + 8, mid + 1), COINS.get(h.coin, ("",))[0], 14, MUTED, "Medium", "lm")
+        _text(draw, (84 + _width(h.coin, 19) + 8, mid + 1), ASSETS.get(h.coin, ("",))[0], 14, MUTED, "Medium", "lm")
         _text(draw, (330, mid), amount_text(h.amount), 17, TEXT, "SemiBold", "rm")
         _text(draw, (490, mid), price_text(h.avg_price), 16, MUTED, "Medium", "rm")
         _text(draw, (650, mid), price_text(h.price) if h.price is not None else "—", 16, TEXT, "Medium", "rm")
@@ -517,11 +538,12 @@ def render_trade_card(card: TradeCard) -> bytes:
     """The receipt of a buy or a sell."""
     img = _canvas(330)
     draw = ImageDraw.Draw(img)
-    name = COINS.get(card.coin, (card.coin,))[0]
-    if card.coin in COINS:
+    name = ASSETS.get(card.coin, (card.coin,))[0]
+    if card.coin in ASSETS:
         _coin_badge(draw, 70, 70, 30, card.coin)
     _text(draw, (116, 52), f"{'BOUGHT' if card.side == 'buy' else 'SOLD'} {name.upper()}", 28)
-    _text(draw, (116, 92), f"{card.coin}/USDT · {price_text(card.price)}", 16, MUTED, "Medium", "lm")
+    market = f"{card.coin} stock" if card.coin in STOCK_INFO else f"{card.coin}/USDT"
+    _text(draw, (116, 92), f"{market} · {price_text(card.price)}", 16, MUTED, "Medium", "lm")
     if card.side == "buy":
         big, big_color = f"+{amount_text(card.amount)} {card.coin}", TEXT
         cells = [("PRICE", price_text(card.price)), ("SPENT", f"{card.coins:,}"),

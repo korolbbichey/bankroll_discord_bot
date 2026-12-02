@@ -24,7 +24,7 @@ from bot import changelog
 from bot.utils import display_name, avatar_hash, InvalidBet
 from bot.commands import economy, admin, general, work, feedback, vote
 from bot.games import slots, blackjack, coinflip, duel, roulette, crypto, portfolio
-from bot import crypto_feed
+from bot import crypto_feed, stock_feed
 
 # Setup logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -87,6 +87,7 @@ class BankRollBot(commands.Bot):
         # Kept in an attribute: asyncio only holds a weak reference to running tasks.
         self.topgg_task = asyncio.create_task(vote.keep_server_count_posted(self))
         crypto_feed.feed.start()
+        stock_feed.feed.start()
         self.worth_task = asyncio.create_task(portfolio.keep_worth_history())
 
         synced = await self.tree.sync()

@@ -100,6 +100,10 @@ CRYPTO_MAX_OPEN = 3            # bets one player can have running at once
 # quick in-and-out trades pointless (a round trip costs 2%).
 CRYPTO_TRADE_FEE = 0.01        # of every buy and sell, rounded up
 CRYPTO_MIN_TRADE = 10          # bot coins
+# /stocks: US stocks and ETFs as Kraken's tokenized xStocks (no key needed), for the portfolio only, no bets.
+# Chosen by activity in late Nov 2026: these 10 had live trading in the evenings and most weekends; most other
+# xStocks go hours without a trade. A stock can only be traded while its quotes are live (see stock_feed.py).
+STOCKS = ["NVDA", "AAPL", "GOOGL", "TSLA", "SPY", "QQQ", "MSTR", "SPCX", "HOOD", "GLD"]
 
 # /vote: coins for a vote on top.gg (once every 12 hours). Top.gg counts weekend votes double, and so do we.
 VOTE_REWARD = 500

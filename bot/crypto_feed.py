@@ -84,18 +84,39 @@ async def fetch_history(session: aiohttp.ClientSession, coin: str) -> list[tuple
 
 
 class PriceFeed:
-    def __init__(self):
-        self.points: dict[str, deque[tuple[float, float]]] = {coin: deque() for coin in CRYPTO_COINS}
+    """
+    Live prices of some symbols from one source, polled every few seconds, the last hour kept in memory.
+    This class gets crypto from Binance; bot/stock_feed.py gets stocks from Kraken by overriding the fetch_*
+    methods.
+    """
+    name = "crypto"
+    poll_seconds = POLL_SECONDS
+
+    def __init__(self, coins: list[str] | None = None):
+        self.coins = list(coins if coins is not None else CRYPTO_COINS)
+        self.points: dict[str, deque[tuple[float, float]]] = {coin: deque() for coin in self.coins}
+        self.changed_at: dict[str, float] = {}  # when each symbol's price last changed
         self.updated_at: float | None = None
-        self.trading: set[str] = set(CRYPTO_COINS)  # checked at startup and every hour
+        self.trading: set[str] = set(self.coins)  # checked at startup and every hour
         self.new_prices = asyncio.Condition()
         self.task: asyncio.Task | None = None
+
+    async def fetch_prices(self, session) -> dict[str, float]:
+        return await fetch_prices(session)
+
+    async def fetch_trading(self, session) -> set[str]:
+        return await fetch_trading(session)
+
+    async def fetch_history(self, session, coin: str) -> list[tuple[float, float]]:
+        return await fetch_history(session, coin)
 
     def add(self, prices: dict[str, float], at: float):
         for coin, price in prices.items():
             points = self.points[coin]
             if points and points[-1][0] >= at:
                 continue
+            if not points or points[-1][1] != price:
+                self.changed_at[coin] = at
             points.append((at, price))
             while points and points[0][0] < at - KEEP_SECONDS:
                 points.popleft()
@@ -145,9 +166,9 @@ class PriceFeed:
     async def run(self):
         """Background task: keep the prices coming until the bot stops."""
         async with aiohttp.ClientSession(timeout=TIMEOUT) as session:
-            for coin in CRYPTO_COINS:
+            for coin in self.coins:
                 try:
-                    for at, price in await fetch_history(session, coin):
+                    for at, price in await self.fetch_history(session, coin):
                         self.add({coin: price}, at)
                 except Exception as error:
                     logger.warning("Couldn't load the price history of %s: %s", coin, error)
@@ -156,27 +177,27 @@ class PriceFeed:
             while True:
                 if time.time() - checked_at >= STATUS_EVERY:
                     try:
-                        trading = await fetch_trading(session)
+                        trading = await self.fetch_trading(session)
                         if trading != self.trading:
-                            logger.info("Crypto pairs not trading: %s", ", ".join(sorted(set(CRYPTO_COINS) - trading))
-                                        or "none")
+                            logger.info("%s not trading: %s", self.name.capitalize(),
+                                        ", ".join(sorted(set(self.coins) - trading)) or "none")
                         self.trading = trading
                         checked_at = time.time()
                     except Exception as error:
-                        logger.warning("Couldn't check which crypto pairs are trading: %s", error)
+                        logger.warning("Couldn't check which %s are trading: %s", self.name, error)
                 try:
-                    prices = await fetch_prices(session)
+                    prices = await self.fetch_prices(session)
                     async with self.new_prices:
                         self.add(prices, time.time())
                         self.new_prices.notify_all()
                     if failures:
-                        logger.info("Crypto prices are back after %d failed request(s)", failures)
+                        logger.info("%s prices are back after %d failed request(s)", self.name.capitalize(), failures)
                     failures = 0
                 except Exception as error:
                     failures += 1
                     if failures in (1, 10) or failures % 100 == 0:
-                        logger.warning("Couldn't get crypto prices (%d in a row): %s", failures, error)
-                await asyncio.sleep(POLL_SECONDS)
+                        logger.warning("Couldn't get %s prices (%d in a row): %s", self.name, failures, error)
+                await asyncio.sleep(self.poll_seconds)
 
     def start(self):
         if self.task is None:
