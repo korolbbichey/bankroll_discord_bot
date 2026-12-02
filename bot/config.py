@@ -8,6 +8,10 @@ import os
 # DB_PATH wins; otherwise use a Railway volume if one is attached; otherwise the project folder.
 _volume = os.getenv("RAILWAY_VOLUME_MOUNT_PATH")
 DB_FILE = os.getenv("DB_PATH") or (os.path.join(_volume, "bot_data.db") if _volume else "bot_data.db")
+# Daily backup (bot/backup.py): gzipped copies in backups/ next to the database, and the file in the owners' DMs.
+BACKUP_HOUR_UTC = 3
+BACKUP_KEEP = 3                                  # copies on the volume; the DMs are the long-term archive
+BACKUP_DM = os.getenv("BACKUP_DM", "1") != "0"   # BACKUP_DM=0 for a test bot
 
 # Extra bot owners allowed to use admin commands (comma-separated Discord user IDs).
 # The application owner from the Developer Portal is always allowed.
