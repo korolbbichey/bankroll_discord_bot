@@ -477,6 +477,7 @@ def render_portfolio_card(card: PortfolioCard) -> bytes:
     # where the coins are: a bar split by coin, then a legend
     top = 348
     parts = [(h.coin, h.value) for h in holdings] + [("cash", max(card.balance, 0))]
+    parts = [(coin, part) for coin, part in parts if part > 0] or [("cash", 0)]  # no "Cash 0%"
     total = sum(part for _, part in parts) or 1
     x = 40
     for n, (coin, part) in enumerate(parts):
@@ -489,7 +490,8 @@ def render_portfolio_card(card: PortfolioCard) -> bytes:
     x = 40
     for coin, part in parts:
         fill = CASH if coin == "cash" else ASSETS.get(coin, ("", MUTED))[1]
-        label = f"{'Cash' if coin == 'cash' else coin} {part / total:.0%}"
+        share = part / total
+        label = f"{'Cash' if coin == 'cash' else coin} {'<1%' if 0 < share < 0.005 else f'{share:.0%}'}"
         if x + _width(label, 14, "Medium") + 16 > W - 40:
             break
         draw.rectangle((x * S, (top + 30) * S, (x + 10) * S, (top + 40) * S), fill=fill)
