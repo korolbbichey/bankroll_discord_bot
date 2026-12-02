@@ -75,6 +75,122 @@ def test_made_today(db, folder):
     assert backup.made_today(today, folder)
 
 
+# ---------- restoring ----------
+
+def backup_bytes(db, folder, balance=500):
+    db.set_balance(1, balance)
+    path = backup.make_backup(folder=folder)
+    return open(path, "rb").read()
+
+
+def test_check_a_backup(db, folder, tmp_path):
+    data = backup_bytes(db, folder)
+    checked = backup.check_backup(data, str(tmp_path))
+    assert (checked.players, checked.total_coins) == (1, 500)
+    raw = gzip.decompress(data)
+    assert backup.check_backup(raw, str(tmp_path)).players == 1, "an unzipped .db works too"
+
+
+@pytest.mark.parametrize("data, message", [
+    (b"hello there", "isn't a database backup"),
+    (b"\x1f\x8b broken", "won't unpack"),
+])
+def test_not_a_backup(tmp_path, data, message):
+    with pytest.raises(backup.BadBackup, match=message):
+        backup.check_backup(data, str(tmp_path))
+
+
+def test_a_database_that_isnt_the_bots(tmp_path):
+    other = tmp_path / "other.db"
+    conn = sqlite3.connect(other)
+    conn.execute("CREATE TABLE notes (text TEXT)")
+    conn.commit()
+    conn.close()
+    with pytest.raises(backup.BadBackup, match="no player accounts"):
+        backup.check_backup(other.read_bytes(), str(tmp_path))
+
+
+def test_restore_brings_the_old_data_back(db, folder, tmp_path, monkeypatch):
+    monkeypatch.setattr(backup, "backup_dir", lambda: folder)
+    data = backup_bytes(db, folder, balance=500)
+    db.set_balance(1, 99_999)                       # what a bug did after the backup
+    db.set_balance(2, 10)
+    checked = backup.check_backup(data, str(tmp_path))
+    saved = backup.restore(checked)
+    assert db.get_balance(1) == 500 and db.get_balance(2) == db.STARTING_BALANCE, "player 2 came later"
+    assert os.path.basename(saved).startswith("before-restore-")
+    before = backup.check_backup(open(saved, "rb").read(), str(tmp_path))
+    assert before.total_coins == 99_999 + 10, "the database from before the restore is kept"
+
+
+def test_an_old_backup_gets_the_new_tables(db, folder, tmp_path, monkeypatch):
+    monkeypatch.setattr(backup, "backup_dir", lambda: folder)
+    data = backup_bytes(db, folder)
+    unpacked = backup.check_backup(data, str(tmp_path))
+    conn = sqlite3.connect(unpacked.path)
+    conn.execute("DROP TABLE feedback")              # as if the backup predates /feedback
+    conn.commit()
+    conn.close()
+    backup.restore(unpacked)
+    db.save_feedback(1, "Alice", "idea", "DMs", "works", 300)
+
+
+def test_storage_report(db, folder, monkeypatch):
+    monkeypatch.setattr(backup, "backup_dir", lambda: folder)
+    backup.make_backup(folder=folder)
+    report = backup.storage_report()
+    assert report["database"] > 0 and report["backups"] == 1 and report["disk_total"] > report["disk_used"] > 0
+    assert [backup.size_text(n) for n in (500, 229_376, 524 * 1024 * 1024, 5 * 1024 ** 3)] == \
+        ["500 B", "224 KB", "524.0 MB", "5.0 GB"]
+
+
+def test_restore_command(db, folder, tmp_path, monkeypatch):
+    import discord
+    import main
+    from conftest import make_interaction
+
+    monkeypatch.setattr(backup, "backup_dir", lambda: folder)
+    monkeypatch.setattr(main.admin, "ADMIN_GUILD_ID", 123)
+    data = backup_bytes(db, folder, balance=700)
+    db.set_balance(1, 5)
+    attachment = MagicMock(size=len(data), filename="bot_data-2026-12-03-0300.db.gz")
+    attachment.read = AsyncMock(return_value=data)
+
+    async def go():
+        client = main.BankRollBot()
+        main.admin.setup(client)
+        group = client.tree.get_command("admin", guild=discord.Object(123))
+        interaction = make_interaction(42, done=False)
+        await group.get_command("restore").callback(interaction, attachment)
+        sent = interaction.followup.send.call_args.kwargs
+        assert "Players: **1**" in sent["embed"].description
+        assert db.get_balance(1) == 5, "nothing changes before the confirmation"
+        press = make_interaction(42, done=False)
+        await sent["view"].confirm.callback(press)
+        return press.edit_original_response.call_args.kwargs["content"]
+    assert asyncio.run(go()).startswith("✅ Restored")
+    assert db.get_balance(1) == 700
+
+
+def test_restore_command_refuses_junk(db, monkeypatch):
+    import discord
+    import main
+    from conftest import make_interaction
+
+    monkeypatch.setattr(main.admin, "ADMIN_GUILD_ID", 123)
+    attachment = MagicMock(size=100, filename="cat.png")
+    attachment.read = AsyncMock(return_value=b"\x89PNG not a db")
+
+    async def go():
+        client = main.BankRollBot()
+        main.admin.setup(client)
+        interaction = make_interaction(42, done=False)
+        await client.tree.get_command("admin", guild=discord.Object(123)).get_command("restore").callback(
+            interaction, attachment)
+        return interaction.followup.send.call_args.args[0]
+    assert "Nothing was changed" in asyncio.run(go())
+
+
 def test_next_backup_time():
     at = datetime(2026, 12, 3, 1, 30, tzinfo=timezone.utc)
     assert backup.seconds_until_next(at, hour=3) == 90 * 60

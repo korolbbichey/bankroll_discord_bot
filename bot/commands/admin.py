@@ -6,11 +6,16 @@ restricted to the bot owner(s), not to server administrators. They are only
 registered in ADMIN_GUILD_ID, so nobody else even sees them.
 """
 
+import asyncio
 import logging
+import os
+import shutil
+import tempfile
 
 import discord
 from discord import app_commands
 
+from .. import backup
 from ..config import OWNER_IDS, ADMIN_GUILD_ID
 from ..database import (credit, try_debit, get_balance, get_bot_stats, get_feedback, get_player_report,
                         set_balance)
@@ -22,8 +27,51 @@ from ..utils import display_name, fmt
 logger = logging.getLogger(__name__)
 
 Amount = app_commands.Range[int, 1, 1_000_000_000]
+RESTORE_MAX_BYTES = 25 * 1024 * 1024
 GAMES = {"slots": "🎰 Slots", "coinflip": "🪙 Coinflip", "blackjack": "🃏 Blackjack", "roulette": "🎡 Roulette",
          "duel": "⚔️ Duels", "crypto": "📈 Crypto"}
+
+
+class RestoreView(discord.ui.View):
+    """Restore or Cancel under a checked backup. Only the owner who asked can press, and only once."""
+
+    def __init__(self, user_id: int, checked: "backup.CheckedBackup", folder: str):
+        super().__init__(timeout=300)
+        self.user_id, self.checked, self.folder = user_id, checked, folder
+        self.used = False
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.user_id or self.used:
+            await interaction.response.send_message("This restore isn't waiting for you.", ephemeral=True)
+            return False
+        self.used = True
+        self.stop()
+        return True
+
+    async def on_timeout(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    @discord.ui.button(label="Restore", style=discord.ButtonStyle.danger)
+    async def confirm(self, interaction: discord.Interaction, _):
+        await interaction.response.edit_message(content="⏳ Restoring…", embed=None, view=None)
+        try:
+            saved = await asyncio.to_thread(backup.restore, self.checked)
+        except Exception as error:
+            logger.exception("Restoring a backup failed")
+            await interaction.edit_original_response(content=f"❌ The restore failed: {error}")
+            return
+        finally:
+            shutil.rmtree(self.folder, ignore_errors=True)
+        logger.warning("%s restored a database backup (%d players); the old one is %s", interaction.user,
+                       self.checked.players, saved)
+        await interaction.edit_original_response(content=(
+            f"✅ Restored: **{fmt(self.checked.players)}** players. The database from before is saved as "
+            f"`{os.path.basename(saved)}` next to the other backups on the volume."))
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction: discord.Interaction, _):
+        shutil.rmtree(self.folder, ignore_errors=True)
+        await interaction.response.edit_message(content="👍 Nothing was changed.", embed=None, view=None)
 
 
 def setup(client):
@@ -126,6 +174,12 @@ def setup(client):
             f"`{at[5:]}` {name or user_id} — {kind} **+{fmt(amount)}**" + (f" ({detail})" if detail else "")
             for at, user_id, name, kind, amount, detail in data["events"]
         ) or "None logged yet", inline=False)
+        storage = backup.storage_report()
+        embed.add_field(name="🗄️ Storage", value=(
+            f"Database **{backup.size_text(storage['database'])}** · WAL {backup.size_text(storage['wal'])} · "
+            f"backups {storage['backups']} ({backup.size_text(storage['backups_size'])})\n"
+            f"Disk {backup.size_text(storage['disk_used'])} of {backup.size_text(storage['disk_total'])} used"
+        ), inline=False)
         embed.set_footer(text="Bets = coins wagered (turnover), house = what the bot won from players that day. "
                               "Bets are counted from Nov 14 onward.")
         await interaction.response.send_message(embed=embed, ephemeral=True)
@@ -170,6 +224,32 @@ def setup(client):
         if not rows:
             embed.description = "No feedback yet."
         await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @admin.command(name="restore", description="Replace the database with a backup from the backup DMs")
+    @app_commands.describe(file="The .db.gz file from a backup DM")
+    async def restore(interaction: discord.Interaction, file: discord.Attachment):
+        if file.size > RESTORE_MAX_BYTES:
+            await interaction.response.send_message(
+                f"❌ That file is {backup.size_text(file.size)}, too big to be a backup of this bot.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        folder = tempfile.mkdtemp(prefix="restore-")
+        try:
+            checked = await asyncio.to_thread(backup.check_backup, await file.read(), folder)
+        except backup.BadBackup as error:
+            shutil.rmtree(folder, ignore_errors=True)
+            await interaction.followup.send(f"❌ {error} Nothing was changed.", ephemeral=True)
+            return
+        now = backup.storage_report()
+        embed = discord.Embed(title="🗄️ Restore this backup?", color=discord.Color.orange(), description=(
+            f"**{file.filename}**\n"
+            f"Players: **{fmt(checked.players)}** · coins in balances: **{fmt(checked.total_coins)}**"
+            + (f" · last games on {checked.last_activity}" if checked.last_activity else "") + "\n\n"
+            f"It replaces everything in the current database ({backup.size_text(now['database'])}): balances, "
+            "levels, badges, holdings. Whatever happened since this backup is lost, but the current database "
+            "is saved first as a *before-restore* backup, so this can be undone the same way."))
+        await interaction.followup.send(embed=embed, view=RestoreView(interaction.user.id, checked, folder),
+                                        ephemeral=True)
 
     async def owner_only(interaction: discord.Interaction) -> bool:
         # A False result raises CheckFailure, which the tree error handler reports to the user.

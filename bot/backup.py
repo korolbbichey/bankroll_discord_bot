@@ -14,6 +14,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import discord
@@ -29,12 +30,17 @@ def backup_dir() -> str:
     return os.path.join(os.path.dirname(os.path.abspath(DB_FILE)), "backups")
 
 
-def make_backup(now: datetime | None = None, folder: str | None = None, keep: int = BACKUP_KEEP) -> str:
-    """Copy the database into a gzipped file, delete all but the newest `keep` backups, return the new path."""
+def make_backup(now: datetime | None = None, folder: str | None = None, keep: int = BACKUP_KEEP,
+                prefix: str = "bot_data") -> str:
+    """
+    Copy the database into a gzipped file, delete all but the newest `keep` backups with the same prefix,
+    return the new path. The copies taken before a restore use their own prefix, so they never push out the
+    daily ones (and the other way round).
+    """
     now = now or datetime.now(timezone.utc)
     folder = folder or backup_dir()
     os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, f"bot_data-{now:%Y-%m-%d-%H%M}.db.gz")
+    path = os.path.join(folder, f"{prefix}-{now:%Y-%m-%d-%H%M}.db.gz")
     with tempfile.TemporaryDirectory() as tmp:
         copy = os.path.join(tmp, "bot_data.db")
         source, target = sqlite3.connect(DB_FILE, timeout=10), sqlite3.connect(copy)
@@ -45,10 +51,96 @@ def make_backup(now: datetime | None = None, folder: str | None = None, keep: in
             source.close()
         with open(copy, "rb") as raw, gzip.open(path, "wb") as packed:
             shutil.copyfileobj(raw, packed)
-    backups = sorted(name for name in os.listdir(folder) if name.startswith("bot_data-") and name.endswith(".db.gz"))
+    backups = sorted(name for name in os.listdir(folder) if name.startswith(f"{prefix}-") and name.endswith(".db.gz"))
     for old in backups[:-keep] if keep > 0 else []:
         os.remove(os.path.join(folder, old))
     return path
+
+
+# ---------- restoring a backup (/admin restore) ----------
+
+class BadBackup(Exception):
+    """The file can't be restored; the message says why, for the owner."""
+
+
+@dataclass
+class CheckedBackup:
+    path: str          # the unpacked database, in a temporary folder
+    players: int
+    total_coins: int
+    last_activity: str | None  # the newest day with a game, for "a backup from about when"
+
+
+def check_backup(data: bytes, folder: str) -> CheckedBackup:
+    """
+    Unpack (if gzipped) and check an uploaded backup: a SQLite database that passes its integrity check and
+    has the bot's accounts. Written to `folder` (a temporary one the caller cleans up).
+    """
+    if data[:2] == b"\x1f\x8b":
+        try:
+            data = gzip.decompress(data)
+        except (OSError, EOFError) as error:
+            raise BadBackup(f"It looks gzipped but won't unpack: {error}") from None
+    if not data.startswith(b"SQLite format 3\x00"):
+        raise BadBackup("This isn't a database backup: send the .db.gz file from the backup DM.")
+    path = os.path.join(folder, "restore.db")
+    with open(path, "wb") as file:
+        file.write(data)
+    conn = sqlite3.connect(path)
+    try:
+        try:
+            result = conn.execute("PRAGMA integrity_check").fetchone()[0]
+        except sqlite3.DatabaseError as error:
+            raise BadBackup(f"The database is damaged: {error}") from None
+        if result != "ok":
+            raise BadBackup(f"The database is damaged: {result}")
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if "currency" not in tables:
+            raise BadBackup("This database has no player accounts, so it isn't one of the bot's backups.")
+        players, coins = conn.execute("SELECT COUNT(*), COALESCE(SUM(balance), 0) FROM currency").fetchone()
+        last = conn.execute("SELECT MAX(day) FROM player_days").fetchone()[0] if "player_days" in tables else None
+    finally:
+        conn.close()
+    return CheckedBackup(path, players, coins, last)
+
+
+def restore(checked: CheckedBackup, now: datetime | None = None) -> str:
+    """
+    Save the current database as a "before-restore" backup, then overwrite it with the checked one through
+    SQLite's backup API (safe while the bot runs: other connections just wait), and bring it up to the current
+    schema in case the backup is older than the code. Returns the path of the "before-restore" copy.
+    """
+    from .database import init_db
+    saved = make_backup(now, prefix="before-restore")
+    source, target = sqlite3.connect(checked.path), sqlite3.connect(DB_FILE, timeout=30)
+    try:
+        source.backup(target)
+    finally:
+        target.close()
+        source.close()
+    init_db()
+    return saved
+
+
+# ---------- storage, for /admin stats ----------
+
+def storage_report() -> dict:
+    """Sizes in bytes: the database, its WAL, the backups on the volume, and the disk the database is on."""
+    def size(path):
+        return os.path.getsize(path) if os.path.exists(path) else 0
+    folder = backup_dir()
+    backups = [os.path.join(folder, name) for name in os.listdir(folder)] if os.path.isdir(folder) else []
+    disk = shutil.disk_usage(os.path.dirname(os.path.abspath(DB_FILE)))
+    return {"database": size(DB_FILE), "wal": size(DB_FILE + "-wal"), "backups": len(backups),
+            "backups_size": sum(size(path) for path in backups), "disk_used": disk.used, "disk_total": disk.total}
+
+
+def size_text(n: float) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:,.0f} {unit}" if unit in ("B", "KB") else f"{n:,.1f} {unit}"
+        n /= 1024
+    return f"{n:,.1f} GB"
 
 
 def players_in(path: str) -> int:
@@ -70,7 +162,7 @@ async def send_backup(client: discord.Client, path: str):
     size = os.path.getsize(path)
     players = await asyncio.to_thread(players_in, path)
     text = (f"🗄️ Database backup · {os.path.basename(path)} · {size / 1024:,.0f} KB · {players:,} players\n"
-            "To restore: unzip it, stop the bot, put it in place of bot_data.db on the volume, start the bot.")
+            "To restore it: `/admin restore` with this file.")
     for owner_id in await owner_ids(client):
         try:
             owner = client.get_user(owner_id) or await client.fetch_user(owner_id)
