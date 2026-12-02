@@ -563,7 +563,8 @@ def render_trade_card(card: TradeCard) -> bytes:
             cells.append(("BOUGHT AT", price_text(card.avg_price)))
         cells += [("SOLD AT", price_text(card.price)), ("RECEIVED", f"{card.coins:,} (fee {card.fee:,})"),
                   ("BALANCE", f"{card.balance:,}")]
-        note = f"{profit / paid * 100:+.1f}% on this coin" if paid > 0 else ""
+        kind = "stock" if card.coin in STOCK_INFO else "coin"
+        note = f"{profit / paid * 100:+.1f}% on this {kind}" if paid > 0 else ""
         if card.held > 0:
             note = (note + " · " if note else "") + f"{amount_text(card.held)} {card.coin} left"
     _text(draw, (40, 150), big, 46, big_color)
