@@ -7,7 +7,7 @@ from datetime import datetime
 import discord
 
 from ..config import AUTOPLAY_MAX_SPINS, BAILOUT_AMOUNT, SLOT_PAYOUTS, DAILY_STREAK_REWARDS, MIN_BET, MAX_BET, \
-    VOTE_REWARD, CRYPTO_MAX_BET, CRYPTO_PAYOUT
+    VOTE_REWARD, CRYPTO_MAX_BET, CRYPTO_PAYOUT, CRYPTO_COINS, CRYPTO_TRADE_FEE
 from ..utils import fmt
 from .. import changelog
 from ..changelog import CHANGELOG, UPDATES_SHOWN, current_version, versions
@@ -71,34 +71,31 @@ def build_help_embed() -> discord.Embed:
 def build_announcement_embed() -> discord.Embed:
     """The one-time update announcement (see ANNOUNCEMENT_ID in config)."""
     embed = discord.Embed(
-        title="🎡 Roulette is here!",
-        description="A new game, new ways to play with friends and more badges to collect:",
+        title="📈 Bankroll v3.0: Markets",
+        description=("Your coins can work for you now. Buy real crypto and stocks at their live price and hold them "
+                     "as long as you like: **1 coin here = $1**, so they go up and down exactly like the real thing."),
         color=discord.Color.gold(),
     )
-    embed.add_field(name="🎡 Roulette", value=(
-        "`/roulette <on> <bet>` — an animated European wheel.\n" + ROULETTE_PAYOUTS
+    embed.add_field(name="🪙 Crypto", value=(
+        f"`/crypto buy` — {', '.join(CRYPTO_COINS[:-1])} or {CRYPTO_COINS[-1]}, at the live Binance price.\n"
+        "`/crypto sell` — all, half or any amount"
     ), inline=False)
-    embed.add_field(name="⚔️ Duels", value=(
-        "`/duel <user> <bet>` — challenge a friend to a coin flip, the winner takes both bets"
+    embed.add_field(name="📈 Stocks", value=(
+        "`/stocks market` — Nvidia, Apple, Alphabet, Tesla, SpaceX, Strategy, Robinhood, the S&P 500, the Nasdaq-100 "
+        "and gold. Press a stock to buy or sell it. Most of them trade even on weekends"
     ), inline=False)
-    embed.add_field(name="💼 More ways to earn", value=(
-        "`/work` — a quick casino job once an hour: serve drinks, count chips, catch cheaters. Get promoted for more pay\n"
-        "🏅 Badges now pay coins (up to 1,500), and so does every level-up"
+    embed.add_field(name="💼 Your portfolio", value=(
+        "`/portfolio` — what it's all worth, your profit on every coin and stock and your net worth over the last "
+        "7 days, with **Buy** and **Sell** right under it. `/portfolio @friend` shows theirs"
     ), inline=False)
-    embed.add_field(name="🏅 8 new badges", value=(
-        "⚔️ Duelist · 🥇 Champion · 🎯 Bullseye · 🟢 Green Zero · 💰 Jackpot · 🗺️ Grand Tour · 🎖️ Veteran · ⚡ Unstoppable\n"
-        "`/badges` — see how to earn them all and what each pays"
+    embed.add_field(name="📏 How it works", value=(
+        f"Every buy and sell has a {CRYPTO_TRADE_FEE:.0%} fee · a trade takes the first live price after your command "
+        "· a stock can only be traded while its market is live · prices keep moving even while the bot is offline"
     ), inline=False)
-    embed.add_field(name="🔁 Slots autoplay", value=(
-        "Faster spins, plus autoplay: press **Auto** or use `/slots <bet> spins:20 stop_loss:100`.\n"
-        "It stops at your stop-loss, on a big win or when you press Stop."
+    embed.add_field(name="🏆 Leaderboard", value=(
+        "Ranks now count what you've invested too: net worth = balance + crypto + stocks"
     ), inline=False)
-    embed.add_field(name="✨ Also new", value=(
-        "🪙 A 3D coin with a real king and a laurel wreath on its sides\n"
-        f"🛟 `/bailout` — out of coins? Get 💰 {fmt(BAILOUT_AMOUNT)} once a day\n"
-        "🎮 Quick-play buttons under `/daily_reward`"
-    ), inline=False)
-    embed.set_footer(text="Start with /help • Thanks for all the ideas, keep them coming!")
+    embed.set_footer(text="Start with /stocks market • Bets on crypto prices are still in /crypto bet")
     return embed
 
 

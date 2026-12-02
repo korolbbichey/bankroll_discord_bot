@@ -40,7 +40,7 @@ CHANGELOG: list[Entry] = [
         "🪙 `/crypto buy` and `/stocks buy`, sell all, half or any amount. Every buy and sell has a 1% fee",
         "📊 `/portfolio` shows what it's all worth, your profit on each and your net worth over 7 days",
         "🏆 The leaderboard now counts your investments too",
-    ), kind="major"),
+    ), notify=False, kind="major"),
     Entry("2026-12-02-versions", "2026-12-02", "Version numbers", (
         "🔢 Updates now have version numbers: a big update is v3.0, a smaller one v2.3, a fix v2.2.1",
     ), kind="patch"),

@@ -418,8 +418,11 @@ def test_help_embed_lists_payouts(bot):
 
 def test_announcement_embed():
     embed = main.general.build_announcement_embed()
-    assert embed.title == "🎡 Roulette is here!"
-    assert [f.name for f in embed.fields] == ["🎡 Roulette", "⚔️ Duels", "💼 More ways to earn", "🏅 8 new badges", "🔁 Slots autoplay", "✨ Also new"]
-    assert "/roulette" in embed.fields[0].value and "/duel" in embed.fields[1].value and "/bailout" in embed.fields[5].value
+    assert embed.title == "📈 Bankroll v3.0: Markets"
+    assert [f.name for f in embed.fields] == ["🪙 Crypto", "📈 Stocks", "💼 Your portfolio", "📏 How it works",
+                                              "🏆 Leaderboard"]
+    assert "/crypto buy" in embed.fields[0].value and "HBAR" in embed.fields[0].value
+    assert "/stocks market" in embed.fields[1].value and "/portfolio" in embed.fields[2].value
+    assert "1% fee" in embed.fields[3].value
     assert discord.Color.gold() == embed.color
     assert len(embed) <= 6000, "within Discord's embed size limit"

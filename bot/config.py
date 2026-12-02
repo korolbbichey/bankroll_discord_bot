@@ -23,7 +23,7 @@ BOT_STATUS = os.getenv("BOT_STATUS", "💼 Portfolio? /updates")
 # One-time update notice, posted publicly once per server after the first command used there.
 # The embed itself is built in bot/commands/general.py (build_announcement_embed).
 # Change ANNOUNCEMENT_ID to show a new announcement to everyone again; set it to "" to disable.
-ANNOUNCEMENT_ID = "2026-11-roulette-update"
+ANNOUNCEMENT_ID = "2026-12-markets-update"
 
 # Economy settings
 MAX_BET = 100000
