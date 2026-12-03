@@ -387,6 +387,7 @@ def test_big_pay_is_logged(bot, db):
 
 def test_admin_stats_command(db, monkeypatch):
     monkeypatch.setattr(main.admin, "ADMIN_GUILD_ID", 123)
+    monkeypatch.setattr(main.admin.backup, "DB_FILE", db.DB_FILE)
     progression.record_game(1, "slots", 10, COIN_EVENT_MIN + 10)
 
     async def go():
@@ -399,7 +400,9 @@ def test_admin_stats_command(db, monkeypatch):
     embed, kwargs = asyncio.run(go())
     assert kwargs["ephemeral"] is True
     assert [f.name for f in embed.fields] == ["👥 Players", "📅 Last 7 days (UTC)", "🏆 Highest levels",
-                                              "💼 Highest /work ranks", "🎮 Games, all time", "💰 Biggest coin movements"]
+                                              "💼 Highest /work ranks", "🎮 Games, all time", "💰 Biggest coin movements",
+                                              "🗄️ Storage"]
+    assert embed.fields[6].value.startswith("Database **") and "Disk " in embed.fields[6].value
     assert "bets **10**" in embed.fields[1].value and "house -1,000" in embed.fields[1].value
     assert "Lv **1**" in embed.fields[2].value and embed.fields[3].value == "Nobody yet"
     assert "slots" in embed.fields[4].value and "+1,000" in embed.fields[5].value

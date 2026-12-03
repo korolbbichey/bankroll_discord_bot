@@ -132,6 +132,10 @@ The `/admin` commands are always limited to the `ADMIN_GUILD_ID` server.
 
 To move an existing database, upload `bot_data.db` into the volume (for example with `railway ssh`) before the first start.
 
+**Backups** (`bot/backup.py`): every day at 03:00 UTC the database is copied with SQLite's backup API (safe while the bot runs), gzipped into `backups/` next to it (the last 3 are kept) and sent to the bot's owners in DMs, so a copy also exists outside Railway. A start makes one at once if there's none from today (UTC). To restore one, use `/admin restore` with the `.db.gz` file from a DM: the bot checks it (SQLite integrity check, player accounts), shows what's in it and asks to confirm, saves the current database as a `before-restore-…` backup (so a restore can be undone the same way), copies the backup in through SQLite's backup API while running and brings it up to the current schema. If the bot can't start at all, restore by hand over `railway ssh`. `/admin stats` shows the database, WAL, backups and disk sizes. Set `BACKUP_DM=0` on a test bot so it doesn't DM its own backups.
+
+The volume's "usage" graph on Railway can be far above the real files (in Dec 2026 it showed 524 MB while `df` on the volume showed 1.5 MB used and the database was 224 KB): check with `railway ssh` and `ls -la $RAILWAY_VOLUME_MOUNT_PATH; df -h $RAILWAY_VOLUME_MOUNT_PATH`.
+
 ## Configuration
 
 Environment variables:
@@ -142,6 +146,7 @@ Environment variables:
 | `OWNER_IDS` | no | Comma-separated user IDs allowed to use admin commands |
 | `ADMIN_GUILD_ID` | no | ID of your private server where `/admin` commands appear (disabled if unset) |
 | `DB_PATH` | no | Full path to the SQLite file (overrides the Railway volume default) |
+| `BACKUP_DM` | no | `0` stops the daily backup DMs (for a test bot); backups are still made |
 
 Edit `bot/config.py` to customize settings:
 

@@ -24,7 +24,7 @@ from bot import changelog
 from bot.utils import display_name, avatar_hash, InvalidBet
 from bot.commands import economy, admin, general, work, feedback, vote
 from bot.games import slots, blackjack, coinflip, duel, roulette, crypto, portfolio
-from bot import crypto_feed, stock_feed
+from bot import backup, crypto_feed, stock_feed
 
 # Setup logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -89,6 +89,7 @@ class BankRollBot(commands.Bot):
         crypto_feed.feed.start()
         stock_feed.feed.start()
         self.worth_task = asyncio.create_task(portfolio.keep_worth_history())
+        self.backup_task = asyncio.create_task(backup.keep_backing_up(self))
 
         synced = await self.tree.sync()
         logger.info("Synced %d command(s) globally.", len(synced))
