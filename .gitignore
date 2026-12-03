@@ -2,8 +2,9 @@
 *.env
 bot_key.env
 
-# Database
+# Database (and the gzipped daily backups from the bot's DMs)
 *.db
+*.gz
 *.sqlite
 *.sqlite3
 

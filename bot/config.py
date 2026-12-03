@@ -38,7 +38,9 @@ DAILY_REWARD = 50
 DAILY_STREAK_REWARDS = [DAILY_REWARD, 55, 60, 70, 80, 90, 100]
 STARTING_BALANCE = 100
 # Help for players who ran out of coins: once per UTC day, only with an empty balance.
-BAILOUT_AMOUNT = 25
+# As much as a new player starts with: at 25, players who had lost everything were gone after one or two bets
+# (Dec 2026, 10 of the 14 new players who came back were at 0).
+BAILOUT_AMOUNT = 100
 # Bet used by the quick-play buttons under the daily reward.
 QUICK_PLAY_BET = 10
 # Wins and transfers of at least this size are logged, so /admin stats can show where big balances came from.

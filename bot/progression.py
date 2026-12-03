@@ -11,11 +11,12 @@ from datetime import datetime, timezone
 
 import discord
 
-from .config import XP_PER_GAME, XP_PER_WIN, DAILY_LEVEL_REWARD_LIMIT, LEVEL_UP_REWARD, badge_coins
+from .config import (XP_PER_GAME, XP_PER_WIN, DAILY_LEVEL_REWARD_LIMIT, LEVEL_UP_REWARD, BAILOUT_AMOUNT, MIN_BET,
+                     VOTE_REWARD, WORK_COOLDOWN, badge_coins)
 from . import markets
 from .database import (
     record_game_result, get_game_stats, award_badges, get_balance, get_rank, get_player_count, credit,
-    claim_level_reward,
+    claim_level_reward, comeback_state,
 )
 
 logger = logging.getLogger(__name__)
@@ -127,6 +128,7 @@ class Progress:
     new_badges: list[Badge] = field(default_factory=list)
     coins: int = 0  # reward for the new level and badges, already paid
     reward_limited: bool = False  # part of the level-up reward wasn't paid: the day's limit is reached
+    comeback: str | None = None  # the game took the last coins: how to get some back
 
     @property
     def leveled_up(self) -> bool:
@@ -148,7 +150,25 @@ class Progress:
         if self.reward_limited:
             lines.append(f"📊 Level-up rewards are limited to {DAILY_LEVEL_REWARD_LIMIT:,} coins a day and you've "
                          "reached today's. Your levels keep growing; rewards are back tomorrow (UTC).")
-        return "\n".join(lines) or None
+        text = "\n".join(lines)
+        if self.comeback:  # set apart from the level-up lines with an empty line
+            text = f"{text}\n\n{self.comeback}" if text else self.comeback
+        return text or None
+
+
+def comeback_text(user_id) -> str:
+    """For a player who just lost their last coins: every way to get some back, and when each one is ready."""
+    state = comeback_state(user_id, WORK_COOLDOWN)
+    minutes = (state.work_seconds_left + 59) // 60
+    lines = [
+        "💸 **That was your last coin.** Ways back in:",
+        f"🛟 `/bailout`: {BAILOUT_AMOUNT:,} coins, " + ("**ready now**" if state.bailout_ready
+                                                       else "used today, back after 00:00 UTC"),
+        "🎁 `/daily_reward`: " + ("**ready now**" if state.daily_ready else "claimed today, back after 00:00 UTC"),
+        "💼 `/work`: a quick job every hour, " + ("**ready now**" if not minutes else f"ready in {minutes} min"),
+        f"🗳️ `/vote`: {VOTE_REWARD:,} coins for voting for the bot on top.gg",
+    ]
+    return "\n".join(lines)
 
 
 def level_reward(level_before: int, level_after: int) -> int:
@@ -243,7 +263,10 @@ def record_game(user_id, game: str, bet: int, payout: int, *, winning_combos: li
     candidates += _wealth_badges(user_id)
 
     new = award_badges(user_id, candidates, today)
-    return _progress(user_id, level_for_xp(xp_before), level_for_xp(xp_after), new)
+    progress = _progress(user_id, level_for_xp(xp_before), level_for_xp(xp_after), new)
+    if payout < bet and get_balance(user_id) < MIN_BET:  # after any reward above: it may have refilled the wallet
+        progress.comeback = comeback_text(user_id)
+    return progress
 
 
 def track_game(user_id, game: str, bet: int, payout: int, **details) -> Progress | None:
