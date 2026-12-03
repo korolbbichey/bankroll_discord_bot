@@ -35,6 +35,10 @@ class Entry:
 
 # Newest first.
 CHANGELOG: list[Entry] = [
+    Entry("2026-12-04-bailout", "2026-12-04", "A bigger bailout", (
+        "🛟 `/bailout` now gives **100 coins** instead of 25, once a day when your wallet is empty",
+        "💸 Lose your last coin and the bot shows every way back in, and which ones are ready right now",
+    ), kind="patch"),
     Entry("2026-12-02-versions", "2026-12-02", "Version numbers", (
         "🔢 Updates now have version numbers: a big update is v3.0, a smaller one v2.3, a fix v2.2.1",
     ), kind="patch"),

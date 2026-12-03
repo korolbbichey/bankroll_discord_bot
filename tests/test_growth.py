@@ -68,9 +68,39 @@ def test_bailout_command(bot, db):
         await command(bot, "bailout").callback(interaction)
         return interaction.response.send_message.call_args
     first = asyncio.run(run())
-    assert "25" in first.args[0] and first.kwargs["ephemeral"] is True
+    assert "100" in first.args[0] and first.kwargs["ephemeral"] is True
     assert isinstance(first.kwargs["view"], QuickPlayView)
     assert "already got" in asyncio.run(run()).args[0] or "only for empty" in asyncio.run(run()).args[0]
+
+
+def test_losing_the_last_coin_shows_the_ways_back(db):
+    db.set_balance(1, 50)
+    progress = progression.record_game(1, "coinflip", 50, 0)
+    db.set_balance(1, 0)  # record_game doesn't move coins: the game took the bet before
+    progress = progression.record_game(1, "coinflip", 50, 0)
+    text = progress.notice()
+    assert "last coin" in text and "/bailout" in text and "/daily_reward" in text and "/work" in text
+    assert text.count("**ready now**") == 3, "nothing used yet today"
+
+    db.claim_bailout(1)
+    db.claim_daily_reward(1)
+    db.start_work_shift(1, 3600)
+    db.set_balance(1, 0)
+    text = progression.record_game(1, "coinflip", 10, 0).notice()
+    assert "used today" in text and "claimed today" in text and "ready in 60 min" in text
+
+
+def test_no_comeback_hint_with_coins_left_or_after_a_win(db):
+    db.set_balance(1, 40)
+    assert progression.record_game(1, "coinflip", 10, 0).comeback is None, "coins left"
+    db.set_balance(1, 0)
+    assert progression.record_game(1, "coinflip", 10, 20).comeback is None, "a win"
+
+
+def test_autoplay_keeps_the_last_spins_hint():
+    from bot.games.slots import merge_progress
+    last = progression.Progress(comeback="💸 That was your last coin.")
+    assert merge_progress([progression.Progress(), last]).comeback == last.comeback
 
 
 def test_empty_wallet_error_suggests_help():

@@ -656,6 +656,27 @@ def claim_bailout(user_id, now: datetime | None = None) -> tuple[str, int]:
     return ("has_coins" if balance > 0 else "already_claimed"), balance
 
 
+@dataclass
+class ComebackState:
+    """What a player with an empty wallet can use right now to get coins again."""
+    bailout_ready: bool
+    daily_ready: bool
+    work_seconds_left: int  # 0 when a shift can start now
+
+
+def comeback_state(user_id, work_cooldown: int, now: datetime | None = None) -> ComebackState:
+    now = now or datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
+    with get_connection() as conn:
+        row = conn.execute("SELECT last_bailout, last_claim_date, last_work FROM currency WHERE user_id = ?",
+                           (user_id,)).fetchone()
+    last_bailout, last_claim, last_work = row or (None, None, None)
+    work_left = 0
+    if last_work:
+        work_left = max(0, int(work_cooldown - (now - datetime.fromisoformat(last_work)).total_seconds()))
+    return ComebackState(last_bailout != today, last_claim != today, work_left)
+
+
 def start_work_shift(user_id, cooldown: int, now: datetime | None = None) -> tuple[bool, int, int]:
     """
     Start a /work shift if the last one was at least `cooldown` seconds ago.
