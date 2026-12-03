@@ -541,8 +541,16 @@ def render_trade_card(card: TradeCard) -> bytes:
             y += 16
             continue
         label, value, bold = line
-        t.text(d, (pad, y + 16), label, 19 if bold and line is lines[0] else 17, INK, bold=bold)
-        t.text(d, (tw - pad, y + 16), value, 19 if bold and line is lines[0] else 17, INK, bold=bold, anchor="rs")
+        size = 19 if bold and line is lines[0] else 17
+        t.text(d, (pad, y + 16), label, size, INK, bold=bold)
+        t.text(d, (tw - pad, y + 16), value, size, INK, bold=bold, anchor="rs")
+        # dot leaders, like a till's: they carry the eye along the row even with the ticket lying crooked
+        start = pad + t.width(label, size, bold) + 8
+        stop = tw - pad - t.width(value, size, bold) - 8
+        x = start
+        while x <= stop:
+            d.ellipse(((x - 0.9) * S, (y + 13.1) * S, (x + 0.9) * S, (y + 14.9) * S), fill=FADED + (150,))
+            x += 7
         y += 26
     rule(y + 8)
     when = datetime.fromtimestamp(card.at, timezone.utc) if card.at else datetime.now(timezone.utc)
@@ -562,6 +570,12 @@ def render_trade_card(card: TradeCard) -> bytes:
     paper.putalpha(mask)
     paper.alpha_composite(stamp, (int((tw - 236) * S), int(86 * S)))
 
+    # A ticket dropped on the table lies a little crooked, the same ticket always the same way. Kept under
+    # 1.2°: across the ticket's width more turns a value on the right into the next row's.
+    tilt = random.Random(f"tilt{card.number}")
+    angle = tilt.uniform(0.5, 1.2) * tilt.choice((-1, 1))
+    paper = paper.rotate(angle, expand=True, resample=Image.BICUBIC)
+    height += 30  # room for the corners that the turn moves out
     img = _felt(W * S, height * S).copy()
     x0, y0 = (W * S - paper.width) // 2, (height * S - paper.height) // 2
     shadow = Image.new("RGBA", img.size)
