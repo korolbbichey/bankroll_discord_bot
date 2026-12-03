@@ -411,7 +411,7 @@ def card(status="open", points=None, crowd=None):
 @pytest.mark.parametrize("status", ["open", "won", "lost", "push"])
 def test_bet_cards_draw(status):
     png = render_bet_card(card(status, crowd=(6, 4)))
-    assert Image.open(io.BytesIO(png)).size == (1000, 540)
+    assert Image.open(io.BytesIO(png)).size == (1000, 640)
 
 
 def test_bet_card_without_history():

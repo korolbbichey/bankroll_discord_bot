@@ -37,6 +37,10 @@ class Feed:
     async def price_after(self, coin, moment, timeout):
         return (time.time(), self.price_map[coin]) if self.fresh else None
 
+    def since(self, coin, start):
+        """A flat last hour, for the chart on a trade's ticket."""
+        return [(time.time() - 60 * k, self.price_map[coin]) for k in range(60, 0, -1)]
+
 
 @pytest.fixture
 def feed(monkeypatch):
@@ -373,6 +377,16 @@ def test_portfolio_cards_draw():
     for card in (portfolio_card(holdings, history), portfolio_card(holdings), portfolio_card([]),
                  PortfolioCard("Player", 49_948, slivers, [], now)):  # holdings far smaller than the cash
         assert Image.open(io.BytesIO(render_portfolio_card(card))).width == 1000
+
+
+def test_a_ticket_has_its_number_and_chart(db, feed, quick_draw, monkeypatch):
+    drawn = []
+    real = portfolio.render_trade_card
+    monkeypatch.setattr(portfolio, "render_trade_card", lambda card: drawn.append(card) or real(card))
+    db.set_balance(1, 2000)
+    asyncio.run(portfolio.buy(make_interaction(1, done=False), "SOL", 1000))
+    card = drawn[0]
+    assert card.number == 1 and len(card.points) == 60
 
 
 def test_trade_cards_draw():

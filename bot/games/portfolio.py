@@ -46,6 +46,12 @@ def can_trade(symbol: str) -> str | None:
     return None
 
 
+def last_hour(symbol: str) -> list[tuple[float, float]]:
+    """The symbol's prices over the last hour, for the chart printed on a trade's ticket."""
+    feed = markets.feed_for(symbol)
+    return feed.since(symbol, time.time() - 3600) if feed else []
+
+
 async def send_card(interaction: discord.Interaction, render, card, fallback: str, view=None):
     try:
         async with DRAW_SLOTS:
@@ -79,7 +85,8 @@ async def buy(interaction: discord.Interaction, coin: str, coins: int):
     if trade == "no_coins":
         await interaction.edit_original_response(content="❌ You don't have enough coins for that anymore.")
         return
-    card = TradeCard("buy", coin, trade.amount, trade.price, trade.coins, trade.fee, trade.held, trade.balance)
+    card = TradeCard("buy", coin, trade.amount, trade.price, trade.coins, trade.fee, trade.held, trade.balance,
+                     points=last_hour(coin), number=trade.id)
     await send_card(interaction, render_trade_card, card,
                     f"🪙 Bought **{amount_text(trade.amount)} {coin}** at {price_text(trade.price)} for "
                     f"{fmt(trade.coins)} (fee {fmt(trade.fee)}). 💰 Balance: **{fmt(trade.balance)}**",
@@ -124,7 +131,7 @@ async def sell(interaction: discord.Interaction, coin: str, how: str):
         await interaction.edit_original_response(content=f"❌ You don't have any {coin} anymore.")
         return
     card = TradeCard("sell", coin, trade.amount, trade.price, trade.coins, trade.fee, trade.held, trade.balance,
-                     trade.profit, avg_price)
+                     trade.profit, avg_price, points=last_hour(coin), number=trade.id)
     await send_card(interaction, render_trade_card, card,
                     f"🪙 Sold **{amount_text(trade.amount)} {coin}** at {price_text(trade.price)} for "
                     f"{fmt(trade.coins)} (fee {fmt(trade.fee)}), {'+' if trade.profit >= 0 else ''}{fmt(trade.profit)} "
@@ -321,8 +328,8 @@ def setup(client):
         try:
             async with DRAW_SLOTS:
                 png = await asyncio.to_thread(render_market_card, series, closed, "STOCK MARKET",
-                                              "Live prices · last hour · press a stock below to trade", "CLOSED",
-                                              "Market closed: no live quotes")
+                                              "Live quotes · last hour · press a stock below to trade", "CLOSED",
+                                              "no live quotes right now (night, weekend or a US holiday)")
         except Exception:
             logger.exception("Failed to draw the stock market, sending text instead")
             lines = [f"**{s}** {price_text(p[-1][1])}{' · closed' if s in closed else ''}"

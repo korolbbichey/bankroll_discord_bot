@@ -513,6 +513,7 @@ class Trade:
     held: float      # crypto held after the trade
     balance: int
     profit: int | None = None  # sell: received minus what the sold part cost
+    id: int | None = None      # the row in crypto_trades, printed as the ticket number
 
 
 def buy_crypto(user_id, coin: str, coins: int, price: float, now: datetime | None = None) -> Trade | str:
@@ -539,8 +540,9 @@ def buy_crypto(user_id, coin: str, coins: int, price: float, now: datetime | Non
                            (user_id, coin, amount, price, coins))
         cursor.execute("INSERT INTO crypto_trades (user_id, coin, side, amount, price, coins, fee, at) "
                        "VALUES (?, ?, 'buy', ?, ?, ?, ?, ?)", (user_id, coin, amount, price, coins, fee, at))
+        trade_id = cursor.lastrowid
         balance = cursor.execute("SELECT balance FROM currency WHERE user_id = ?", (user_id,)).fetchone()[0]
-    return Trade(coin, "buy", amount, price, coins, fee, held, balance)
+    return Trade(coin, "buy", amount, price, coins, fee, held, balance, id=trade_id)
 
 
 def sell_crypto(user_id, coin: str, amount: float | None, price: float, now: datetime | None = None) -> Trade | str:
@@ -571,8 +573,9 @@ def sell_crypto(user_id, coin: str, amount: float | None, price: float, now: dat
         cursor.execute("UPDATE currency SET balance = balance + ? WHERE user_id = ?", (received, user_id))
         cursor.execute("INSERT INTO crypto_trades (user_id, coin, side, amount, price, coins, fee, profit, at) "
                        "VALUES (?, ?, 'sell', ?, ?, ?, ?, ?, ?)", (user_id, coin, sold, price, received, fee, profit, at))
+        trade_id = cursor.lastrowid
         balance = cursor.execute("SELECT balance FROM currency WHERE user_id = ?", (user_id,)).fetchone()[0]
-    return Trade(coin, "sell", sold, price, received, fee, held - sold, balance, profit)
+    return Trade(coin, "sell", sold, price, received, fee, held - sold, balance, profit, id=trade_id)
 
 
 def get_holdings(user_id) -> list[tuple[str, float, float, float]]:
