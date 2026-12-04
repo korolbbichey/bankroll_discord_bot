@@ -500,6 +500,46 @@ def get_pay_stats(user_id) -> dict:
     return {"got": got, "sent": sent}
 
 
+# Columns that hold a player's Discord ID. Tables are found by these columns, so a new table with a user_id column
+# is covered by delete_user without changing it.
+PLAYER_ID_COLUMNS = ("user_id", "from_id", "to_id", "challenger_id", "opponent_id", "target_id")
+
+
+def _player_rows(cursor, user_id) -> dict[str, int]:
+    """{table: rows about this player} for every table with a player ID column."""
+    found = {}
+    tables = [row[0] for row in cursor.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
+                                               "AND name NOT LIKE 'sqlite_%'")]
+    for table in tables:
+        columns = [row[1] for row in cursor.execute(f"PRAGMA table_info({table})") if row[1] in PLAYER_ID_COLUMNS]
+        if columns:
+            where = " OR ".join(f"{column} = ?" for column in columns)
+            count = cursor.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}", [user_id] * len(columns)).fetchone()[0]
+            if count:
+                found[table] = count
+    return found
+
+
+def count_player_data(user_id) -> dict[str, int]:
+    with get_connection() as conn:
+        return _player_rows(conn.cursor(), user_id)
+
+
+def delete_user(user_id) -> dict[str, int]:
+    """
+    Delete everything stored about a player (a privacy request): every row in every table that names them,
+    in one transaction. Returns {table: rows deleted}.
+    """
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        found = _player_rows(cursor, user_id)
+        for table in found:
+            columns = [row[1] for row in cursor.execute(f"PRAGMA table_info({table})") if row[1] in PLAYER_ID_COLUMNS]
+            cursor.execute(f"DELETE FROM {table} WHERE " + " OR ".join(f"{column} = ?" for column in columns),
+                           [user_id] * len(columns))
+    return found
+
+
 def set_balance(user_id, amount: int):
     """Set a user's balance to an exact value (admin use)."""
     with get_connection() as conn:

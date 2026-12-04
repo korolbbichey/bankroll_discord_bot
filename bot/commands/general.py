@@ -13,6 +13,7 @@ from .. import changelog
 from ..changelog import CHANGELOG, UPDATES_SHOWN, current_version, versions
 
 TOS_URL = "https://gist.github.com/korolbbichey/ec9757512835365e37c3c8823d096ccb"
+PRIVACY_URL = "https://gist.github.com/korolbbichey/4557c6c2da93ecd2910f021005166b1b"
 
 ROULETTE_PAYOUTS = (
     "🔴 Red / ⚫ Black · Odd / Even · 1-18 / 19-36 — **2x**\n"
@@ -62,7 +63,8 @@ def build_help_embed() -> discord.Embed:
     ), inline=False)
     embed.add_field(name="🎡 Roulette payouts", value=ROULETTE_PAYOUTS, inline=False)
     embed.add_field(name="🌍 Play anywhere", value=PLAY_ANYWHERE, inline=False)
-    embed.add_field(name="📜 Terms of Service", value=f"[Read here]({TOS_URL})", inline=False)
+    embed.add_field(name="📜 Terms and privacy", value=f"[Terms of Service]({TOS_URL}) · [Privacy Policy]({PRIVACY_URL})",
+                    inline=False)
     return embed
 
 

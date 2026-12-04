@@ -35,6 +35,9 @@ class Entry:
 
 # Newest first.
 CHANGELOG: list[Entry] = [
+    Entry("2026-12-04-privacy", "2026-12-04", "Privacy policy", (
+        "🔒 `/help` now links the Privacy Policy next to the Terms of Service",
+    ), kind="patch"),
     Entry("2026-12-04-bailout", "2026-12-04", "A bigger bailout", (
         "🛟 `/bailout` now gives **100 coins** instead of 25, once a day when your wallet is empty",
         "💸 Lose your last coin and the bot shows every way back in, and which ones are ready right now",

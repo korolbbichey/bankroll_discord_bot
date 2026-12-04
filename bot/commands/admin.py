@@ -16,9 +16,9 @@ import discord
 from discord import app_commands
 
 from .. import backup
-from ..config import OWNER_IDS, ADMIN_GUILD_ID
-from ..database import (credit, try_debit, get_balance, get_bot_stats, get_feedback, get_player_report,
-                        set_balance)
+from ..config import BACKUP_DM_DAYS, OWNER_IDS, ADMIN_GUILD_ID
+from ..database import (count_player_data, credit, delete_user, try_debit, get_balance, get_bot_stats, get_feedback,
+                        get_player_report, set_balance)
 from .feedback import KINDS
 from .work import rank_for
 from ..progression import BADGES, BADGES_BY_ID, level_for_xp, record_badges
@@ -30,6 +30,35 @@ Amount = app_commands.Range[int, 1, 1_000_000_000]
 RESTORE_MAX_BYTES = 25 * 1024 * 1024
 GAMES = {"slots": "🎰 Slots", "coinflip": "🪙 Coinflip", "blackjack": "🃏 Blackjack", "roulette": "🎡 Roulette",
          "duel": "⚔️ Duels", "crypto": "📈 Crypto"}
+
+
+class DeleteUserView(discord.ui.View):
+    """Delete or Cancel for a player's data. Only the owner who asked can press, and only once."""
+
+    def __init__(self, owner_id: int, user_id: int, label: str):
+        super().__init__(timeout=300)
+        self.owner_id, self.user_id, self.label = owner_id, user_id, label
+        self.used = False
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id or self.used:
+            await interaction.response.send_message("This isn't waiting for you.", ephemeral=True)
+            return False
+        self.used = True
+        self.stop()
+        return True
+
+    @discord.ui.button(label="Delete everything", style=discord.ButtonStyle.danger)
+    async def confirm(self, interaction: discord.Interaction, _):
+        deleted = delete_user(self.user_id)
+        logger.warning("%s deleted the data of %s (%d): %s", interaction.user, self.label, self.user_id, deleted)
+        await interaction.response.edit_message(content=(
+            f"🗑️ Deleted **{sum(deleted.values()):,}** rows about {self.label}. Backups still holding them are "
+            f"deleted within {BACKUP_DM_DAYS} days."), embed=None, view=None)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction: discord.Interaction, _):
+        await interaction.response.edit_message(content="👍 Nothing was deleted.", embed=None, view=None)
 
 
 class RestoreView(discord.ui.View):
@@ -224,6 +253,22 @@ def setup(client):
         if not rows:
             embed.description = "No feedback yet."
         await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @admin.command(name="delete_user", description="Delete everything stored about a player (a privacy request)")
+    @app_commands.describe(user="The player, or their ID if they left every server the bot is in")
+    async def delete_user_command(interaction: discord.Interaction, user: discord.User):
+        found = count_player_data(user.id)
+        label = f"{display_name(user)} (`{user.id}`)"
+        if not found:
+            await interaction.response.send_message(f"ℹ️ Nothing is stored about {label}.", ephemeral=True)
+            return
+        embed = discord.Embed(title="🗑️ Delete this player's data?", color=discord.Color.red(), description=(
+            f"{label}: **{sum(found.values()):,}** rows in {len(found)} tables\n"
+            + "\n".join(f"`{table}` {count:,}" for table, count in sorted(found.items()))
+            + "\n\nTheir coins, levels, badges and stats are gone for good. Coins they sent with /pay stay with "
+              "whoever got them."))
+        await interaction.response.send_message(embed=embed, view=DeleteUserView(interaction.user.id, user.id, label),
+                                                ephemeral=True)
 
     @admin.command(name="restore", description="Replace the database with a backup from the backup DMs")
     @app_commands.describe(file="The .db.gz file from a backup DM")

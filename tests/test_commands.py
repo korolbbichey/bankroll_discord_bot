@@ -412,7 +412,8 @@ def test_help_embed_lists_payouts(bot):
     embed = asyncio.run(go())
     assert "1–100,000 coins, or `all` / `half`" in embed.fields[0].value
     assert "🍋🍋🍋 — **1x**" in embed.fields[2].value
-    assert [f.name for f in embed.fields][-2:] == ["🌍 Play anywhere", "📜 Terms of Service"]
+    assert [f.name for f in embed.fields][-2:] == ["🌍 Play anywhere", "📜 Terms and privacy"]
+    assert "Privacy Policy" in embed.fields[-1].value
     assert "Add to My Apps" in embed.fields[-2].value
 
 
