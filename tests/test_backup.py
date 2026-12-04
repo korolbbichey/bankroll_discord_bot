@@ -191,6 +191,76 @@ def test_restore_command_refuses_junk(db, monkeypatch):
     assert "Nothing was changed" in asyncio.run(go())
 
 
+def test_old_backups_go_after_30_days_whatever_their_count(db, folder):
+    old = backup.make_backup(datetime(2026, 12, 1, 3, tzinfo=timezone.utc), folder, prefix="before-restore")
+    os.utime(old, (0, 0))  # as if it were written long ago
+    backup.make_backup(folder=folder)
+    assert not os.path.exists(old)
+
+
+def test_old_backup_dms_are_deleted(monkeypatch):
+    bot_user = object()
+    now = datetime(2026, 12, 31, tzinfo=timezone.utc)
+
+    def message(name, author=bot_user):
+        msg = MagicMock(author=author, attachments=[MagicMock(filename=name)])
+        msg.delete = AsyncMock()
+        return msg
+    old_backup, old_note, someone_else = message("bot_data-2026-11-01-0300.db.gz"), message("notes.txt"), \
+        message("bot_data-2026-11-02-0300.db.gz", author=object())
+    asked = {}
+
+    async def history(limit, before):
+        asked["before"] = before
+        for msg in (old_backup, old_note, someone_else):
+            yield msg
+    owner = MagicMock()
+    owner.dm_channel.history = history
+    client = MagicMock(user=bot_user)
+    assert asyncio.run(backup.delete_old_backup_dms(client, owner, days=30, now=now)) == 1
+    assert asked["before"] == datetime(2026, 12, 1, tzinfo=timezone.utc)
+    old_backup.delete.assert_awaited_once()
+    old_note.delete.assert_not_awaited()
+    someone_else.delete.assert_not_awaited()
+
+
+def test_delete_user_removes_every_row_about_them(db):
+    db.set_balance(1, 500)
+    db.set_balance(2, 500)
+    db.transfer(1, 2, 100)
+    db.save_feedback(1, "Alice", "idea", "DMs", "hi", 300)
+    db.record_game_result(1, "slots", True, 10, 10, "2026-12-04", bet=10)
+    found = db.count_player_data(1)
+    assert {"currency", "feedback", "pay_totals", "game_stats"} <= found.keys()
+    deleted = db.delete_user(1)
+    assert deleted == found
+    assert db.count_player_data(1) == {}
+    assert db.get_balance(2) == 600, "coins they sent stay with whoever got them"
+
+
+def test_delete_user_command(db, monkeypatch):
+    import discord
+    import main
+    from conftest import make_interaction, make_user
+
+    monkeypatch.setattr(main.admin, "ADMIN_GUILD_ID", 123)
+    db.set_balance(7, 900)
+
+    async def go():
+        client = main.BankRollBot()
+        main.admin.setup(client)
+        group = client.tree.get_command("admin", guild=discord.Object(123))
+        interaction = make_interaction(42, done=False)
+        await group.get_command("delete_user").callback(interaction, make_user(7))
+        sent = interaction.response.send_message.call_args.kwargs
+        assert "currency" in sent["embed"].description and db.get_balance(7) == 900, "nothing before the button"
+        press = make_interaction(42, done=False)
+        await sent["view"].confirm.callback(press)
+        return press.response.edit_message.call_args.kwargs["content"]
+    assert asyncio.run(go()).startswith("🗑️ Deleted")
+    assert db.count_player_data(7) == {}
+
+
 def test_next_backup_time():
     at = datetime(2026, 12, 3, 1, 30, tzinfo=timezone.utc)
     assert backup.seconds_until_next(at, hour=3) == 90 * 60

@@ -12,6 +12,7 @@ DB_FILE = os.getenv("DB_PATH") or (os.path.join(_volume, "bot_data.db") if _volu
 BACKUP_HOUR_UTC = 3
 BACKUP_KEEP = 3                                  # copies on the volume; the DMs are the long-term archive
 BACKUP_DM = os.getenv("BACKUP_DM", "1") != "0"   # BACKUP_DM=0 for a test bot
+BACKUP_DM_DAYS = 30   # older backup DMs are deleted: the privacy policy promises no backup outlives this
 
 # Extra bot owners allowed to use admin commands (comma-separated Discord user IDs).
 # The application owner from the Developer Portal is always allowed.

@@ -41,6 +41,9 @@ CHANGELOG: list[Entry] = [
         "📊 `/portfolio` shows what it's all worth, your profit on each and your net worth over 7 days",
         "🏆 The leaderboard now counts your investments too",
     ), notify=False, kind="major"),
+    Entry("2026-12-04-privacy", "2026-12-04", "Privacy policy", (
+        "🔒 `/help` now links the Privacy Policy next to the Terms of Service",
+    ), kind="patch"),
     Entry("2026-12-04-bailout", "2026-12-04", "A bigger bailout", (
         "🛟 `/bailout` now gives **100 coins** instead of 25, once a day when your wallet is empty",
         "💸 Lose your last coin and the bot shows every way back in, and which ones are ready right now",

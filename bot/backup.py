@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 import discord
 
-from .config import BACKUP_DM, BACKUP_HOUR_UTC, BACKUP_KEEP, DB_FILE
+from .config import BACKUP_DM, BACKUP_DM_DAYS, BACKUP_HOUR_UTC, BACKUP_KEEP, DB_FILE
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,11 @@ def make_backup(now: datetime | None = None, folder: str | None = None, keep: in
     backups = sorted(name for name in os.listdir(folder) if name.startswith(f"{prefix}-") and name.endswith(".db.gz"))
     for old in backups[:-keep] if keep > 0 else []:
         os.remove(os.path.join(folder, old))
+    oldest = now.timestamp() - BACKUP_DM_DAYS * 86400  # whatever the count, none older than the policy allows
+    for name in os.listdir(folder):
+        full = os.path.join(folder, name)
+        if name.endswith(".db.gz") and full != path and os.path.getmtime(full) < oldest:
+            os.remove(full)
     return path
 
 
@@ -170,8 +175,34 @@ async def send_backup(client: discord.Client, path: str):
                 await owner.send(f"{text}\n⚠️ It's too big for Discord now, so it's only on the volume.")
             else:
                 await owner.send(text, file=discord.File(path))
+            await delete_old_backup_dms(client, owner)
         except discord.HTTPException:
             logger.warning("Couldn't DM the database backup to %d", owner_id)
+
+
+def is_backup_dm(message: discord.Message, bot_user) -> bool:
+    return message.author == bot_user and any(a.filename.startswith("bot_data-") and a.filename.endswith(".db.gz")
+                                              for a in message.attachments)
+
+
+async def delete_old_backup_dms(client: discord.Client, owner, days: int = BACKUP_DM_DAYS, now: datetime | None = None):
+    """
+    Delete the bot's own backup messages older than `days` from an owner's DMs. The privacy policy promises that
+    backups, and with them a deleted player's data, are gone after that long. Returns how many were deleted.
+    """
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=days)
+    channel = owner.dm_channel or await owner.create_dm()
+    deleted = 0
+    async for message in channel.history(limit=None, before=cutoff):
+        if is_backup_dm(message, client.user):
+            try:
+                await message.delete()
+                deleted += 1
+            except discord.HTTPException:
+                logger.warning("Couldn't delete an old backup DM %d", message.id)
+    if deleted:
+        logger.info("Deleted %d backup DM(s) older than %d days", deleted, days)
+    return deleted
 
 
 def made_today(now: datetime | None = None, folder: str | None = None) -> bool:
