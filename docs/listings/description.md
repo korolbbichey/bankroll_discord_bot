@@ -2,7 +2,7 @@
 
 # Bankroll
 
-Slots, blackjack, roulette and coin flips, plus duels with friends and bets on real crypto prices. Every game is drawn and animated right in the chat.
+Slots, blackjack, roulette and coin flips, plus duels with friends, bets on real crypto prices and a portfolio of real crypto and stocks. Every game is drawn and animated right in the chat.
 
 **[Add to server](https://discord.com/oauth2/authorize?client_id=1354560364783735005)** · **[Support server](https://discord.gg/ZJd5apyVYf)**
 
@@ -40,13 +40,16 @@ Will Bitcoin be higher or lower in 5 minutes? Bets follow live Binance prices fo
 
 ![Crypto bet](https://raw.githubusercontent.com/korolbbichey/bankroll_discord_bot/main/docs/topgg/crypto.png)
 
+### 💼 Portfolio `/portfolio`, crypto and stocks
+Or hold them: `/crypto buy` a coin at its live price, 1 coin here = $1, and sell it whenever you like. `/stocks market` adds ten US stocks and funds, from Nvidia and Tesla to SpaceX, the S&P 500 and gold, and most of them trade even on weekends. `/portfolio` shows what it all is worth, your profit on each and your net worth over the last 7 days. Every buy and sell has a 1% fee, and the leaderboard counts your investments too.
+
 ## Between games
 
 - **Daily reward** `/daily_reward`: 50 coins a day, growing to 100 over a 7-day streak.
 - **Work** `/work`: a short job every hour. Promotions raise the pay up to 2.7× at the Tycoon rank.
 - **Vote** `/vote`: 500 coins for every vote on top.gg, 1,000 on weekends.
 - **Levels and badges**: every game gives XP. Level-ups pay coins, and 24 badges pay 50 to 10,000 coins each.
-- **Profile** `/profile` and **leaderboard** `/leaderboard`: your level, badges and best wins on one card, and the top 10 players.
+- **Profile** `/profile` and **leaderboard** `/leaderboard`: your level, badges and best wins on one card, and the top 10 players by net worth.
 - **Pay** `/pay`: send coins to a friend. `/paystats` shows who owes whom.
 - **Bailout** `/bailout`: out of coins? 100 coins once a day.
 

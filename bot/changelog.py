@@ -40,6 +40,7 @@ CHANGELOG: list[Entry] = [
         "🪙 `/crypto buy` and `/stocks buy`, sell all, half or any amount. Every buy and sell has a 1% fee",
         "📊 `/portfolio` shows what it's all worth, your profit on each and your net worth over 7 days",
         "🏆 The leaderboard now counts your investments too",
+        "📜 The Terms of Service and Privacy Policy now cover the portfolio (links in `/help`)",
     ), notify=False, kind="major"),
     Entry("2026-12-04-privacy", "2026-12-04", "Privacy policy", (
         "🔒 `/help` now links the Privacy Policy next to the Terms of Service",
