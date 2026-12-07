@@ -44,6 +44,15 @@ def no_rewards(request, monkeypatch):
         monkeypatch.setattr(progression, "badge_reward", lambda *args: 0)
 
 
+@pytest.fixture(autouse=True)
+def no_quests(request, monkeypatch):
+    """Quest rewards and the insurance of new players would change balances too: off unless @pytest.mark.quests."""
+    if "quests" not in request.keywords:
+        from bot import quests
+        monkeypatch.setattr(quests, "safe_apply", lambda *args, **kwargs: quests.QuestResult())
+        monkeypatch.setattr(quests, "insurance", lambda *args, **kwargs: (0, 0))
+
+
 def make_user(user_id: int, name: str = None, global_name: str = None, bot: bool = False):
     user = MagicMock()
     user.id = user_id

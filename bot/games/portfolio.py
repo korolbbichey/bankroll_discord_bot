@@ -21,8 +21,9 @@ from discord import app_commands
 from ..config import CRYPTO_MIN_TRADE, CRYPTO_TRADE_FEE, MAX_BET, STOCKS
 from ..crypto_card import (ASSETS, Holding, PortfolioCard, TradeCard, amount_text, price_text, render_market_card,
                            render_portfolio_card, render_trade_card)
-from .. import crypto_feed, markets, stock_feed
+from .. import crypto_feed, markets, quests, stock_feed
 from ..database import (buy_crypto, get_balance, get_holdings, get_worth_history, record_worths, sell_crypto)
+from ..progression import record_quest_event, send_notice
 from ..utils import DRAW_SLOTS, Bet, InvalidBet, display_name, fmt, parse_bet
 
 logger = logging.getLogger(__name__)
@@ -91,6 +92,7 @@ async def buy(interaction: discord.Interaction, coin: str, coins: int):
                     f"🪙 Bought **{amount_text(trade.amount)} {coin}** at {price_text(trade.price)} for "
                     f"{fmt(trade.coins)} (fee {fmt(trade.fee)}). 💰 Balance: **{fmt(trade.balance)}**",
                     portfolio_view())
+    await send_notice(interaction, record_quest_event(user_id, quests.TRADE))
 
 
 def parse_sell(text: str) -> tuple[str, int]:

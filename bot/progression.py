@@ -13,7 +13,7 @@ import discord
 
 from .config import (XP_PER_GAME, XP_PER_WIN, DAILY_LEVEL_REWARD_LIMIT, LEVEL_UP_REWARD, BAILOUT_AMOUNT, MIN_BET,
                      VOTE_REWARD, WORK_COOLDOWN, badge_coins)
-from . import markets
+from . import markets, quests
 from .database import (
     record_game_result, get_game_stats, award_badges, get_balance, get_rank, get_player_count, credit,
     claim_level_reward, comeback_state,
@@ -107,6 +107,8 @@ BADGES = [
     Badge("rich", "🤑", "Five Figures", "Have 10,000 coins"),
     Badge("podium", "🏆", "Podium", "Reach the top 3 of the leaderboard"),
     Badge("tycoon", "💼", "Tycoon", "Reach the top /work rank: 300 shifts"),
+    Badge("fresh_start", "🎓", "Fresh Start", "Finish the starter quests"),
+    Badge("golden_ticket", "🌟", "Golden Ticket", "Finish a Golden Quest"),
 ]
 BADGES_BY_ID = {badge.id: badge for badge in BADGES}
 
@@ -129,6 +131,9 @@ class Progress:
     coins: int = 0  # reward for the new level and badges, already paid
     reward_limited: bool = False  # part of the level-up reward wasn't paid: the day's limit is reached
     comeback: str | None = None  # the game took the last coins: how to get some back
+    quest_lines: list[str] = field(default_factory=list)  # quests done, their rewards already paid
+    golden: str | None = None  # a Golden Quest done: its title, for the public message
+    insurance: str | None = None  # a new player's loss partly given back
 
     @property
     def leveled_up(self) -> bool:
@@ -143,6 +148,7 @@ class Progress:
             if title != title_for_level(self.level_before):
                 line += f"\nNew title: {title.emoji} **{title.name}**"
             lines.append(line)
+        lines += self.quest_lines  # before the badges: a quest can be what earned one
         for badge in self.new_badges:
             lines.append(f"🏅 **New badge:** {badge.emoji} {badge.name} — {badge.description}")
         if self.coins:
@@ -150,6 +156,8 @@ class Progress:
         if self.reward_limited:
             lines.append(f"📊 Level-up rewards are limited to {DAILY_LEVEL_REWARD_LIMIT:,} coins a day and you've "
                          "reached today's. Your levels keep growing; rewards are back tomorrow (UTC).")
+        if self.insurance:
+            lines.append(self.insurance)
         text = "\n".join(lines)
         if self.comeback:  # set apart from the level-up lines with an empty line
             text = f"{text}\n\n{self.comeback}" if text else self.comeback
@@ -262,10 +270,27 @@ def record_game(user_id, game: str, bet: int, payout: int, *, winning_combos: li
         candidates.append("veteran")
     candidates += _wealth_badges(user_id)
 
+    event = quests.GameEvent(game, bet, payout, tuple(winning_combos), natural, doubled, bullseye, zero_win)
+    quest = quests.safe_apply(user_id, event)
+    candidates += quest.badges
+
     new = award_badges(user_id, candidates, today)
     progress = _progress(user_id, level_for_xp(xp_before), level_for_xp(xp_after), new)
+    progress.quest_lines, progress.golden = quest.lines, quest.golden
+    back, left = quests.insurance(user_id, game, bet, payout)
+    if back:
+        progress.insurance = (f"🛟 **Beginner's insurance:** {back:,} coins back"
+                              + (f" ({left} insured {'game' if left == 1 else 'games'} left)" if left else " (the last one)"))
     if payout < bet and get_balance(user_id) < MIN_BET:  # after any reward above: it may have refilled the wallet
         progress.comeback = comeback_text(user_id)
+    return progress
+
+
+def record_quest_event(user_id, event) -> Progress:
+    """Quests for what isn't a game (/work, buying), with any badge they gave, as a Progress for send_notice()."""
+    quest = quests.safe_apply(user_id, event)
+    progress = record_badges(user_id, quest.badges) if quest.badges else Progress()
+    progress.quest_lines, progress.golden = quest.lines, quest.golden
     return progress
 
 
@@ -291,5 +316,11 @@ async def send_notice(interaction: discord.Interaction, progress: Progress | Non
     if message:
         try:
             await interaction.followup.send(message, ephemeral=True)
+        except discord.HTTPException:
+            pass
+    if progress and progress.golden:  # rare enough to tell the whole channel
+        try:
+            await interaction.followup.send(
+                f"🌟 **{interaction.user.display_name}** completed a **Golden Quest**: {progress.golden}!")
         except discord.HTTPException:
             pass
