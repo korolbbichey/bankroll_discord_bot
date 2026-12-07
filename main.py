@@ -22,7 +22,7 @@ from bot.database import (
 )
 from bot import changelog
 from bot.utils import display_name, avatar_hash, InvalidBet
-from bot.commands import economy, admin, general, work, feedback, vote
+from bot.commands import economy, admin, general, work, feedback, vote, quests
 from bot.games import slots, blackjack, coinflip, duel, roulette, crypto, portfolio
 from bot import backup, crypto_feed, stock_feed
 
@@ -74,6 +74,7 @@ class BankRollBot(commands.Bot):
         work.setup(self)
         feedback.setup(self)
         vote.setup(self)
+        quests.setup(self)
 
         slots.setup(self)
         blackjack.setup(self)
