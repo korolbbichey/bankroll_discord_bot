@@ -1348,7 +1348,38 @@ def get_bot_stats(now: datetime | None = None, days: int = 7) -> dict:
             WHERE p.veteran AND d.day >= ?
         """, day_names[-1])
 
+        # Each game this period against the one before: players count more than games (one autoplayer can
+        # make a thousand games a day), so a game that loses players shows even when its game count doesn't.
+        week_start = day_names[-1]
+        last_week_start = (now - timedelta(days=2 * days - 1)).strftime("%Y-%m-%d")
+        game_weeks = {}
+        for start, end, key in ((week_start, None, "now"), (last_week_start, week_start, "before")):
+            rows = cursor.execute(
+                "SELECT game, COUNT(DISTINCT user_id), SUM(games) FROM game_days WHERE day >= ?"
+                + (" AND day < ?" if end else "") + " GROUP BY game", (start, end) if end else (start,)).fetchall()
+            for game, players, games in rows:
+                game_weeks.setdefault(game, {"now": (0, 0), "before": (0, 0)})[key] = (players, games)
+        games_week = sorted(((game, *values["now"], *values["before"]) for game, values in game_weeks.items()),
+                            key=lambda row: (-row[1], -row[2], row[0]))
+
+        since = (now - timedelta(days=days)).isoformat(timespec="seconds")
+        today = now.strftime("%Y-%m-%d")
+        markets = {
+            "holdings": cursor.execute("""
+                SELECT coin, SUM(amount), SUM(cost), COUNT(*) FROM crypto_holdings WHERE amount > 0 GROUP BY coin
+            """).fetchall(),
+            "holders": one("SELECT COUNT(DISTINCT user_id) FROM crypto_holdings WHERE amount > 0"),
+            "trades": one("SELECT COUNT(*) FROM crypto_trades WHERE at >= ?", since),
+            "traders": one("SELECT COUNT(DISTINCT user_id) FROM crypto_trades WHERE at >= ?", since),
+            "volume": one("SELECT COALESCE(SUM(coins), 0) FROM crypto_trades WHERE at >= ?", since),
+            "fees": one("SELECT COALESCE(SUM(fee), 0) FROM crypto_trades WHERE at >= ?", since),
+            "trades_today": one("SELECT COUNT(*) FROM crypto_trades WHERE substr(at, 1, 10) = ?", today),
+            "ever_traded": one("SELECT COUNT(DISTINCT user_id) FROM crypto_trades"),
+        }
+
         return {
+            "games_week": games_week,
+            "markets": markets,
             "days": per_day,
             "accounts": one("SELECT COUNT(*) FROM currency"),
             "never_played": one("""

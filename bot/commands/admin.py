@@ -15,7 +15,7 @@ import tempfile
 import discord
 from discord import app_commands
 
-from .. import backup
+from .. import backup, markets
 from ..config import BACKUP_DM_DAYS, OWNER_IDS, ADMIN_GUILD_ID
 from ..database import (count_player_data, credit, delete_user, try_debit, get_balance, get_bot_stats, get_feedback,
                         get_player_report, set_balance)
@@ -30,6 +30,23 @@ Amount = app_commands.Range[int, 1, 1_000_000_000]
 RESTORE_MAX_BYTES = 25 * 1024 * 1024
 GAMES = {"slots": "🎰 Slots", "coinflip": "🪙 Coinflip", "blackjack": "🃏 Blackjack", "roulette": "🎡 Roulette",
          "duel": "⚔️ Duels", "crypto": "📈 Crypto"}
+
+
+def markets_text(stats: dict, prices: dict[str, float]) -> str:
+    """The portfolio part of /admin stats. A symbol without a live price is valued at what was paid for it."""
+    held = sorted(((coin, amount * prices[coin] if coin in prices else cost, holders)
+                   for coin, amount, cost, holders in stats["holdings"]), key=lambda row: -row[1])
+    worth = sum(value for _, value, _ in held)
+    paid = sum(cost for _, _, cost, _ in stats["holdings"])
+    lines = [f"Holding now: **{stats['holders']}** players · worth **{fmt(round(worth))}**"
+             + (f" (paid {fmt(round(paid))}, {(worth / paid - 1) * 100:+.1f}%)" if paid else "")]
+    if held:
+        lines.append("Most held: " + " · ".join(f"{coin} {fmt(round(value))} ({holders})"
+                                                 for coin, value, holders in held[:4]))
+    lines.append(f"Trades, last 7 days: **{fmt(stats['trades'])}** by {stats['traders']} players · "
+                 f"volume {fmt(stats['volume'])} · fees {fmt(stats['fees'])}")
+    lines.append(f"Trades today: **{fmt(stats['trades_today'])}** · ever traded: {stats['ever_traded']} players")
+    return "\n".join(lines)
 
 
 class DeleteUserView(discord.ui.View):
@@ -193,6 +210,13 @@ def setup(client):
         ) or "Nobody yet"
         embed.add_field(name="🏆 Highest levels", value=top_levels, inline=True)
         embed.add_field(name="💼 Highest /work ranks", value=top_work, inline=True)
+
+        embed.add_field(name="🎮 Games, last 7 days (the 7 before)", value="\n".join(
+            f"{GAMES.get(game, game)}: **{players}** players ({before_players}) · {fmt(games)} games ({fmt(before_games)})"
+            for game, players, games, before_players, before_games in data["games_week"]
+        ) or "No games yet", inline=False)
+
+        embed.add_field(name="💼 Markets", value=markets_text(data["markets"], markets.prices()), inline=False)
 
         embed.add_field(name="🎮 Games, all time", value="\n".join(
             f"{game}: **{fmt(total)}** games · {fmt(players)} players · players' net {net:+,}"

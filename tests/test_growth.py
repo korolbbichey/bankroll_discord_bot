@@ -430,12 +430,57 @@ def test_admin_stats_command(db, monkeypatch):
     embed, kwargs = asyncio.run(go())
     assert kwargs["ephemeral"] is True
     assert [f.name for f in embed.fields] == ["👥 Players", "📅 Last 7 days (UTC)", "🏆 Highest levels",
-                                              "💼 Highest /work ranks", "🎮 Games, all time", "💰 Biggest coin movements",
+                                              "💼 Highest /work ranks", "🎮 Games, last 7 days (the 7 before)",
+                                              "💼 Markets", "🎮 Games, all time", "💰 Biggest coin movements",
                                               "🗄️ Storage"]
-    assert embed.fields[6].value.startswith("Database **") and "Disk " in embed.fields[6].value
+    assert embed.fields[8].value.startswith("Database **") and "Disk " in embed.fields[8].value
     assert "bets **10**" in embed.fields[1].value and "house -1,000" in embed.fields[1].value
     assert "Lv **1**" in embed.fields[2].value and embed.fields[3].value == "Nobody yet"
-    assert "slots" in embed.fields[4].value and "+1,000" in embed.fields[5].value
+    assert embed.fields[4].value == "🎰 Slots: **1** players (0) · 1 games (0)"
+    assert embed.fields[5].value.startswith("Holding now: **0** players · worth **0**\nTrades, last 7 days: **0**")
+    assert "slots" in embed.fields[6].value and "+1,000" in embed.fields[7].value
+
+
+def test_games_this_week_against_the_week_before(db):
+    def play(user_id, game, days_ago, games=1):
+        for _ in range(games):
+            db.record_game_result(user_id, game, False, -10, 10, (NOW - timedelta(days=days_ago)).strftime("%Y-%m-%d"))
+    play(1, "slots", 0, games=50)   # one autoplayer: many games, one player
+    play(2, "blackjack", 1)
+    play(3, "blackjack", 6)         # still this week (7 days: today and the 6 before)
+    play(4, "blackjack", 7)         # the week before
+    play(5, "roulette", 10)         # only the week before
+    play(6, "roulette", 14)         # too old for both
+
+    assert db.get_bot_stats(now=NOW)["games_week"] == [
+        ("blackjack", 2, 2, 1, 1),
+        ("slots", 1, 50, 0, 0),
+        ("roulette", 0, 0, 1, 1),
+    ]
+
+
+def test_market_stats(db):
+    db.set_balance(1, 10_000)
+    db.set_balance(2, 10_000)
+    db.save_username(1, "Ann")
+    db.buy_crypto(1, "NVDA", 1010, 100.0, now=NOW)          # fee 11 (1% rounded up), 9.99 NVDA
+    db.buy_crypto(2, "NVDA", 505, 100.0, now=NOW)           # fee 6, 4.99 NVDA
+    db.buy_crypto(2, "BTC", 2020, 50_000.0, now=NOW)        # fee 21
+    db.sell_crypto(2, "BTC", None, 50_000.0, now=NOW)       # sold it all again for 1,999: fee 20
+    db.buy_crypto(1, "TSLA", 202, 200.0, now=NOW - timedelta(days=8))  # a week ago: not in the trades of the week
+
+    stats = db.get_bot_stats(now=NOW)["markets"]
+    assert stats["holders"] == 2
+    assert (stats["trades"], stats["traders"], stats["trades_today"], stats["ever_traded"]) == (4, 2, 4, 2)
+    assert stats["fees"] == 11 + 6 + 21 + 20 + 0, "the TSLA buy is older than the week"
+
+    text = main.admin.markets_text(stats, {"NVDA": 110.0})  # TSLA has no live price: valued at what was paid
+    lines = text.split("\n")
+    # NVDA 14.98 x 110 = 1,647.8, TSLA 202 at cost; paid 1,010 + 505 + 202 = 1,717
+    assert lines[0] == "Holding now: **2** players · worth **1,850** (paid 1,717, +7.7%)"
+    assert lines[1] == "Most held: NVDA 1,648 (2) · TSLA 202 (1)"
+    assert lines[2].startswith("Trades, last 7 days: **4** by 2 players · volume ")
+    assert lines[3] == "Trades today: **4** · ever traded: 2 players"
 
 
 def test_admin_player_command(db, monkeypatch):
