@@ -7,7 +7,8 @@ from datetime import datetime
 import discord
 
 from ..config import AUTOPLAY_MAX_SPINS, BAILOUT_AMOUNT, SLOT_PAYOUTS, DAILY_STREAK_REWARDS, MIN_BET, MAX_BET, \
-    VOTE_REWARD, CRYPTO_MAX_BET, CRYPTO_PAYOUT, CRYPTO_COINS, CRYPTO_TRADE_FEE
+    VOTE_REWARD, CRYPTO_MAX_BET, CRYPTO_PAYOUT, CRYPTO_COINS, CRYPTO_TRADE_FEE, QUEST_BONUS, QUEST_MIN_BET, \
+    QUEST_REWARDS
 from ..utils import fmt
 from .. import changelog
 from ..changelog import CHANGELOG, UPDATES_SHOWN, current_version, versions
@@ -50,6 +51,8 @@ def build_help_embed() -> discord.Embed:
         "`/balance [user]` — check a balance\n"
         f"`/daily_reward` — 💰 {fmt(DAILY_STREAK_REWARDS[0])}–{fmt(DAILY_STREAK_REWARDS[-1])} daily, grows with a 🔥 streak\n"
         "`/work` — a quick casino job for coins, once an hour\n"
+        f"`/quests` — three quests a day for 💰 {fmt(QUEST_REWARDS['easy'])}–{fmt(QUEST_REWARDS['hard'])}, "
+        f"+{fmt(QUEST_BONUS)} for all three (bets of {fmt(QUEST_MIN_BET)}+ count)\n"
         f"`/vote` — vote for the bot on top.gg for 💰 {fmt(VOTE_REWARD)}, every 12 hours\n"
         f"`/bailout` — out of coins? Get 💰 {fmt(BAILOUT_AMOUNT)}, once a day\n"
         "`/pay <user> <amount>` — send coins to a friend\n"
