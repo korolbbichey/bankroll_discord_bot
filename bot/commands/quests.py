@@ -11,7 +11,8 @@ from datetime import datetime, timezone
 import discord
 
 from .. import quests
-from ..config import QUEST_BONUS, WINTER_EVENT, badge_coins
+from ..config import QUEST_BONUS, QUEST_MIN_BET, WINTER_EVENT, badge_coins
+from ..database import claim_quest_notice
 from ..quest_card import BoardData, QuestView, StarterData, progress_text, render_board, render_starter
 from ..utils import DRAW_SLOTS
 
@@ -52,14 +53,21 @@ def board_data(user_id, now: datetime | None = None) -> BoardData | StarterData:
 def fallback_text(data: BoardData | StarterData) -> str:
     """The same as text, if the picture can't be drawn."""
     if isinstance(data, StarterData):
-        lines = ["🎓 **Getting started**"] + [f"{'✅' if done else '⬜'} {title} (`{command}`) · +{reward}"
+        lines = ["🎓 **Getting started**"] + [f"{'✅' if done else '⬜'} {title} (`{command}`) · **+{reward}**"
                                               for title, command, done, reward in data.steps]
         return "\n".join(lines + [f"All five: Fresh Start badge +{data.badge_reward}"])
     lines = [f"📋 **Daily quests** · new ones in {data.reset}"]
     for quest in data.quests:
         mark = "✅" if quest.done else "🌟" if quest.tier == "golden" else "▫️"
-        lines.append(f"{mark} {quest.title} · {progress_text(quest)} · +{quest.reward:,}")
-    return "\n".join(lines + [f"All three: +{data.bonus}"])
+        lines.append(f"{mark} {quest.title} · {progress_text(quest)} · **+{quest.reward:,}**")
+    return "\n".join(lines + [f"All three: **+{data.bonus}**"])
+
+
+def notice_text(data: BoardData | StarterData) -> str:
+    """The quests shown after the first command of a day."""
+    if isinstance(data, StarterData):
+        return fallback_text(data) + "\nAny bet counts for these."
+    return fallback_text(data) + f" · games with a bet of {QUEST_MIN_BET}+ count"
 
 
 class ReplaceView(discord.ui.View):
@@ -117,6 +125,38 @@ async def send_board(interaction: discord.Interaction, edit: bool = False):
         await interaction.edit_original_response(content=None, attachments=[file], **kwargs)
     else:
         await interaction.followup.send(file=file, **kwargs)
+
+
+class OpenBoardView(discord.ui.View):
+    """Under the quests shown after the first command of the day: the picture, with the Replace buttons."""
+
+    def __init__(self):
+        super().__init__(timeout=600)
+
+    @discord.ui.button(label="Open the board", emoji="📋", style=discord.ButtonStyle.secondary)
+    async def open_board(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await send_board(interaction)
+
+
+async def maybe_show_quests(interaction: discord.Interaction):
+    """
+    The day's quests, privately, after a player's first command of a UTC day (not /quests itself): most players
+    only ever use the games, so the quests come to them like /updates does.
+    """
+    if not interaction.response.is_done() or (interaction.command and interaction.command.name == "quests"):
+        return
+    try:
+        user_id = interaction.user.id
+        quests.ensure_player(user_id)
+        if not claim_quest_notice(user_id, quests.today()):
+            return
+        data = board_data(user_id)
+        if isinstance(data, BoardData) and data.quests and all(quest.done for quest in data.quests):
+            return
+        await interaction.followup.send(notice_text(data), view=OpenBoardView(), ephemeral=True)
+    except Exception:
+        logger.exception("Failed to show the day's quests")
 
 
 def setup(client):

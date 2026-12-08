@@ -218,8 +218,12 @@ def init_db():
             starter TEXT DEFAULT '',
             starter_done INTEGER DEFAULT 0,
             replaced_day TEXT,
-            bonus_day TEXT
+            bonus_day TEXT,
+            notice_day TEXT
         )''')
+        # notice_day: the day the quests were last shown after the player's first command of a day
+        if "notice_day" not in [row[1] for row in cursor.execute("PRAGMA table_info(quest_players)")]:
+            cursor.execute("ALTER TABLE quest_players ADD COLUMN notice_day TEXT")
         # Challengers' bets held while a duel waits for an answer, so they can be refunded after a restart.
         cursor.execute('''CREATE TABLE IF NOT EXISTS pending_duels (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1275,6 +1279,14 @@ def claim_quest_bonus(user_id, day: str) -> bool:
     with get_connection() as conn:
         cursor = conn.execute("UPDATE quest_players SET bonus_day = ? WHERE user_id = ? "
                               "AND (bonus_day IS NULL OR bonus_day != ?)", (day, user_id, day))
+        return cursor.rowcount == 1
+
+
+def claim_quest_notice(user_id, day: str) -> bool:
+    """The day's quests shown after the first command, once a day. False if they were shown already."""
+    with get_connection() as conn:
+        cursor = conn.execute("UPDATE quest_players SET notice_day = ? WHERE user_id = ? "
+                              "AND (notice_day IS NULL OR notice_day != ?)", (day, user_id, day))
         return cursor.rowcount == 1
 
 

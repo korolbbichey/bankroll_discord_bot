@@ -237,6 +237,9 @@ def apply(user_id, event, now: datetime | None = None) -> QuestResult:
     if not starter_done:
         _starter(user_id, done_ids, event, result)
     else:
+        # Players who skipped the tour (they knew the bot before quests) get its badge too, on their first event;
+        # award_badges gives a badge only once, so asking again on every event costs nothing.
+        result.badges.append("fresh_start")
         day = today(now)
         states = day_quests(user_id, day)
         small_bet = isinstance(event, GameEvent) and event.bet < QUEST_MIN_BET

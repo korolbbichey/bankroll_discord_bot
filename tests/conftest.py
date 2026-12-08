@@ -46,11 +46,19 @@ def no_rewards(request, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_quests(request, monkeypatch):
-    """Quest rewards and the insurance of new players would change balances too: off unless @pytest.mark.quests."""
+    """
+    Quest rewards and the insurance of new players would change balances too, and the day's quests shown after a
+    command would add a message: off unless @pytest.mark.quests.
+    """
     if "quests" not in request.keywords:
         from bot import quests
+        from bot.commands import quests as quest_command
+
+        async def nothing(*args, **kwargs):
+            pass
         monkeypatch.setattr(quests, "safe_apply", lambda *args, **kwargs: quests.QuestResult())
         monkeypatch.setattr(quests, "insurance", lambda *args, **kwargs: (0, 0))
+        monkeypatch.setattr(quest_command, "maybe_show_quests", nothing)
 
 
 def make_user(user_id: int, name: str = None, global_name: str = None, bot: bool = False):

@@ -47,7 +47,8 @@ def test_the_starter_quests_finish_with_a_badge_and_open_the_daily_ones(db):
     assert result.lines[-1].startswith("🎓 **Starter quests done!**")
     assert quests.starter_progress(1) is None
     assert set(quests.day_quests(1, DAY)) >= {"easy", "medium", "hard"}
-    assert quests.apply(1, quests.TRADE, now=NOW).badges == [], "the chain pays once"
+    again = quests.apply(1, quests.TRADE, now=NOW)
+    assert not any(line.startswith("🎓") for line in again.lines), "the chain pays once"
 
 
 def test_players_with_games_before_quests_skip_the_starter_quests(db):
@@ -163,7 +164,7 @@ def test_a_golden_quest_pays_a_badge_and_is_logged(db):
     give(db, {"easy": "play_5", "golden": "g_zero"})
     result = quests.apply(1, G("roulette", 10, 360, bullseye=True, zero_win=True), now=NOW)
     assert result.golden == "Win a bet on zero in roulette"
-    assert result.badges == ["golden_ticket"]
+    assert "golden_ticket" in result.badges
     assert result.coins == QUEST_REWARDS["golden"]
     assert db.get_bot_stats()["events"][0][3:] == ("quest", QUEST_REWARDS["golden"], "Golden Quest")
 
@@ -232,6 +233,18 @@ def test_the_starter_badge_pays_through_record_game(db, monkeypatch):
     progress = progression.record_quest_event(1, quests.TRADE)
     assert [badge.id for badge in progress.new_badges] == ["fresh_start"]
     assert progress.coins == 100
+    assert progression.record_quest_event(1, quests.TRADE).new_badges == [], "the badge pays once"
+
+
+@pytest.mark.rewards
+def test_players_who_skip_the_starter_quests_get_their_badge_once(db):
+    for _ in range(quests.STARTER_MAX_GAMES):
+        db.record_game_result(1, "slots", False, -10, 10, DAY, bet=10)
+    assert quests.starter_progress(1) is None  # opening /quests first doesn't lose the badge
+    progress = progression.record_quest_event(1, quests.WORK)
+    assert [badge.id for badge in progress.new_badges] == ["fresh_start"]
+    assert progress.coins == 100
+    assert progression.record_quest_event(1, quests.WORK).new_badges == []
 
 
 def test_autoplay_keeps_every_quest_line(db):
@@ -278,6 +291,37 @@ def test_board_text_when_the_picture_fails(db, monkeypatch):
     monkeypatch.setattr(quest_command, "render_board", lambda data: 1 / 0)
     call = run_command()
     assert call.args[0].startswith("📋 **Daily quests**")
+
+
+def show_after(command_name: str, user_id=1):
+    async def go():
+        interaction = make_interaction(user_id)
+        interaction.command.name = command_name
+        await quest_command.maybe_show_quests(interaction)
+        return interaction.followup.send
+    return asyncio.run(go())
+
+
+def test_the_days_quests_come_after_the_first_command_of_a_day(db):
+    regular_player(db)
+    send = show_after("slots")
+    assert send.call_args.args[0].startswith("📋 **Daily quests**")
+    assert send.call_args.kwargs["ephemeral"] is True
+    assert [item.label for item in send.call_args.kwargs["view"].children] == ["Open the board"]
+    assert not show_after("slots").called, "once a day"
+
+
+def test_a_new_player_is_shown_the_starter_quests(db):
+    send = show_after("help")
+    assert send.call_args.args[0].startswith("🎓 **Getting started**")
+
+
+def test_no_quests_notice_after_quests_itself_or_when_all_are_done(db):
+    assert not show_after("quests").called
+    give(db, {"easy": "play_5", "medium": "win_3", "hard": "natural"}, user_id=2, day=quests.today())
+    for slot in ("easy", "medium", "hard"):
+        db.update_quest(2, quests.today(), slot, 9, True, "")
+    assert not show_after("slots", user_id=2).called
 
 
 def test_reset_and_day_texts():

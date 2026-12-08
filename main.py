@@ -108,6 +108,7 @@ class BankRollBot(commands.Bot):
         await self.maybe_tell_xp_comeback(interaction)
         await self.maybe_tell_topup(interaction)
         await self.maybe_tell_changes(interaction)
+        await quests.maybe_show_quests(interaction)
 
     def remember_name(self, user: discord.abc.User):
         """Keep the player's name and avatar hash in the database for the leaderboard (DB write only when they change)."""
