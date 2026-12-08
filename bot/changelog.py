@@ -43,6 +43,7 @@ CHANGELOG: list[Entry] = [
         "Played 10+ games already? It's yours after your next game (+100 coins)",
         "🛟 A new player's first 10 games give back half of a loss, up to 25 coins",
         "🌟 …and once in a while, something rare. You'll know it when you see it",
+        "🏅 2 new badges: 🎓 **Fresh Start** (100 coins) and 🌟 **Golden Ticket** (500 coins). How to get them: `/badges`",
     )),
     Entry("2026-12-02-portfolio", "2026-12-07", "Bankroll Markets", (  # the date: the planned release day
         "💼 Buy real crypto and stocks at their live price and hold them as long as you like: 1 coin here = $1",
