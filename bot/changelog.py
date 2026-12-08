@@ -34,11 +34,13 @@ class Entry:
 
 # Newest first.
 CHANGELOG: list[Entry] = [
-    Entry("2026-12-11-quests", "2026-12-11", "Daily quests", (  # the date: the planned release day
+    Entry("2026-12-08-quests", "2026-12-08", "Daily quests", (
         "📋 `/quests`: three new quests every day, easy, medium and hard, for **50 to 200 coins** "
         "(games with a bet of 10 or more count)",
-        "⭐ Finish all three for a **+150** bonus. Don't like one? Replace it, once a day",
-        "🎓 New players start with a quick tour of the bot and the **Fresh Start** badge",
+        "⭐ Finish all three for a **+150** bonus. Don't like one? Replace it, once a day. "
+        "Your first command of the day shows them too",
+        "🎓 New players start with a quick tour of the bot and the **Fresh Start** badge. "
+        "Played 10+ games already? It's yours after your next game (+100 coins)",
         "🛟 A new player's first 10 games give back half of a loss, up to 25 coins",
         "🌟 …and once in a while, something rare. You'll know it when you see it",
     )),
