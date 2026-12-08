@@ -34,6 +34,9 @@ class Entry:
 
 # Newest first.
 CHANGELOG: list[Entry] = [
+    Entry("2026-12-08-trade-names", "2026-12-08", "Whose trade is it", (
+        "🧾 A trade ticket now names who bought or sold: anyone can press the stock buttons under `/stocks market`",
+    ), kind="patch"),
     Entry("2026-12-08-quests", "2026-12-08", "Daily quests", (
         "📋 `/quests`: three new quests every day, easy, medium and hard, for **50 to 200 coins** "
         "(games with a bet of 10 or more count)",

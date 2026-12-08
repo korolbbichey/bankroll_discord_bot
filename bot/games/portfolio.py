@@ -53,16 +53,18 @@ def last_hour(symbol: str) -> list[tuple[float, float]]:
     return feed.since(symbol, time.time() - 3600) if feed else []
 
 
-async def send_card(interaction: discord.Interaction, render, card, fallback: str, view=None):
+async def send_card(interaction: discord.Interaction, render, card, fallback: str, view=None, by: str | None = None):
+    """by: a line above the card naming who it's for (a trade from a shared button doesn't show who pressed it)."""
     try:
         async with DRAW_SLOTS:
             png = await asyncio.to_thread(render, card)
     except Exception:
         logger.exception("Failed to draw a portfolio card, sending text instead")
-        await interaction.edit_original_response(content=fallback, view=view)
+        await interaction.edit_original_response(content=f"{by}\n{fallback}" if by else fallback, view=view,
+                                                 allowed_mentions=discord.AllowedMentions.none())
         return
-    await interaction.edit_original_response(attachments=[discord.File(io.BytesIO(png), filename="portfolio.png")],
-                                             view=view)
+    await interaction.edit_original_response(content=by, view=view, allowed_mentions=discord.AllowedMentions.none(),
+                                             attachments=[discord.File(io.BytesIO(png), filename="portfolio.png")])
 
 
 async def buy(interaction: discord.Interaction, coin: str, coins: int):
@@ -91,7 +93,7 @@ async def buy(interaction: discord.Interaction, coin: str, coins: int):
     await send_card(interaction, render_trade_card, card,
                     f"🪙 Bought **{amount_text(trade.amount)} {coin}** at {price_text(trade.price)} for "
                     f"{fmt(trade.coins)} (fee {fmt(trade.fee)}). 💰 Balance: **{fmt(trade.balance)}**",
-                    portfolio_view())
+                    portfolio_view(), by=f"🧾 {interaction.user.mention} bought **{coin}**")
     await send_notice(interaction, record_quest_event(user_id, quests.TRADE))
 
 
@@ -137,7 +139,8 @@ async def sell(interaction: discord.Interaction, coin: str, how: str):
     await send_card(interaction, render_trade_card, card,
                     f"🪙 Sold **{amount_text(trade.amount)} {coin}** at {price_text(trade.price)} for "
                     f"{fmt(trade.coins)} (fee {fmt(trade.fee)}), {'+' if trade.profit >= 0 else ''}{fmt(trade.profit)} "
-                    f"profit. 💰 Balance: **{fmt(trade.balance)}**", portfolio_view())
+                    f"profit. 💰 Balance: **{fmt(trade.balance)}**", portfolio_view(),
+                    by=f"🧾 {interaction.user.mention} sold **{coin}**")
 
 
 # ---------- /portfolio ----------

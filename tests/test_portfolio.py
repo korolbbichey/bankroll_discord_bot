@@ -148,6 +148,8 @@ def test_buy_command(db, feed, quick_draw):
     sent = interaction.edit_original_response.call_args.kwargs
     assert sent["attachments"][0].filename == "portfolio.png"
     assert [item.item.label for item in sent["view"].children] == ["Buy", "Sell"]
+    # anyone can press a stock's button in /stocks market, so the ticket says whose trade it is
+    assert sent["content"] == f"🧾 {interaction.user.mention} bought **SOL**"
 
 
 @pytest.mark.parametrize("coins, balance, message", [
