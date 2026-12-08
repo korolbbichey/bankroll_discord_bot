@@ -1,6 +1,6 @@
 # Contributing to Bankroll
 
-Thanks for wanting to help! Ideas and bug reports are welcome as GitHub issues, or in the bot itself with `/feedback`.
+Thanks for wanting to help! Ideas and bug reports are welcome as GitHub issues, or in the bot itself with `/feedback`. How to run the bot and how its parts work: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Sending a pull request
 
