@@ -39,8 +39,9 @@ BADGE_ICONS = {
     "natural": "1f0cf", "double_win": "270c", "coin_10": "1fa99", "bullseye": "1f3af", "zero": "1f7e2",
     "duelist": "2694", "duel_5": "1f947", "streak_3": "1f331", "week_streak": "1f525", "month_streak": "26a1",
     "generous": "1f91d", "max_bet": "1f4b8", "rich": "1f911", "podium": "1f3c6", "tycoon": "1f4bc",
+    "fresh_start": "1f393", "golden_ticket": "1f31f",
 }
-BADGES_PER_ROW = 12
+BADGES_PER_ROW = 13
 RARITY_METALS = {  # (light, dark) of the medal's rim
     "common": ((236, 168, 110), (128, 72, 34)),     # bronze
     "rare": ((244, 246, 252), (126, 134, 152)),     # silver

@@ -68,10 +68,12 @@ BADGE_RARITY = {
     "rich": "epic", "grand_tour": "epic", "jackpot": "epic", "max_bet": "epic", "week_streak": "epic",
     "diamond_line": "legendary", "podium": "legendary", "veteran": "legendary", "month_streak": "legendary",
     "full_house": "legendary", "tycoon": "legendary",
+    "fresh_start": "common", "golden_ticket": "legendary",
 }
 BADGE_REWARDS = {"common": 50, "rare": 150, "epic": 500, "legendary": 1500}
-# Badges that pay more than their rarity: Full House is ~1 in 36,000 spins.
-BADGE_REWARD_OVERRIDES = {"full_house": 10_000}
+# Badges that pay more or less than their rarity: Full House is ~1 in 36,000 spins. Fresh Start is the reward for
+# the starter quests; Golden Ticket comes on top of a Golden Quest's 3,000.
+BADGE_REWARD_OVERRIDES = {"full_house": 10_000, "fresh_start": 100, "golden_ticket": 500}
 
 
 def badge_coins(badge_id: str) -> int:
@@ -111,6 +113,18 @@ CRYPTO_MIN_TRADE = 10          # bot coins
 # Chosen by activity in late Nov 2026: these 10 had live trading in the evenings and most weekends; most other
 # xStocks go hours without a trade. A stock can only be traded while its quotes are live (see stock_feed.py).
 STOCKS = ["NVDA", "AAPL", "GOOGL", "TSLA", "SPY", "QQQ", "MSTR", "SPCX", "HOOD", "GLD"]
+
+# /quests (bot/quests.py): three quests a day (easy, medium, hard), new ones at 00:00 UTC like the daily reward.
+# Only games with a bet of at least QUEST_MIN_BET count: "play 5 games" at 1 coin would take autoplay ten seconds.
+QUEST_REWARDS = {"easy": 50, "medium": 100, "hard": 200, "golden": 3000}
+QUEST_BONUS = 150              # for all three of a day
+QUEST_MIN_BET = 10
+GOLDEN_QUEST_CHANCE = 0.01     # a day's chance of a Golden Quest, a fourth quest: about once a week among ~15 players
+# Insurance for new players: their first games give back half of a loss, at most this much a game.
+INSURED_GAMES = 10
+INSURANCE_MAX = 25
+# The New Year look of /quests (snow, lights, gift tags). On for the winter event.
+WINTER_EVENT = os.getenv("WINTER_EVENT", "0") == "1"
 
 # /vote: coins for a vote on top.gg (once every 12 hours). Top.gg counts weekend votes double, and so do we.
 VOTE_REWARD = 500

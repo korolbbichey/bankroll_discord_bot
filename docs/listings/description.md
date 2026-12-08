@@ -47,8 +47,9 @@ Or hold them: `/crypto buy` a coin at its live price, 1 coin here = $1, and sell
 
 - **Daily reward** `/daily_reward`: 50 coins a day, growing to 100 over a 7-day streak.
 - **Work** `/work`: a short job every hour. Promotions raise the pay up to 2.7× at the Tycoon rank.
+- **Quests** `/quests`: three new quests every day for 50 to 200 coins, and 150 more for all three.
 - **Vote** `/vote`: 500 coins for every vote on top.gg, 1,000 on weekends.
-- **Levels and badges**: every game gives XP. Level-ups pay coins, and 24 badges pay 50 to 10,000 coins each.
+- **Levels and badges**: every game gives XP. Level-ups pay coins, and 26 badges pay 50 to 10,000 coins each.
 - **Profile** `/profile` and **leaderboard** `/leaderboard`: your level, badges and best wins on one card, and the top 10 players by net worth.
 - **Pay** `/pay`: send coins to a friend. `/paystats` shows who owes whom.
 - **Bailout** `/bailout`: out of coins? 100 coins once a day.

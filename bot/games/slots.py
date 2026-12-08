@@ -106,7 +106,10 @@ def merge_progress(items: list[Progress | None]) -> Progress | None:
                      else (items[-1].level_after, items[-1].level_after))
     return Progress(before, after, [b for item in items for b in item.new_badges], sum(item.coins for item in items),
                     any(item.reward_limited for item in items),
-                    comeback=items[-1].comeback)  # only the last spin can have emptied the wallet
+                    comeback=items[-1].comeback,  # only the last spin can have emptied the wallet
+                    quest_lines=[line for item in items for line in item.quest_lines],
+                    golden=next((item.golden for item in items if item.golden), None),
+                    insurance=items[-1].insurance)
 
 
 def line_cells(name: str) -> list[tuple[int, int]]:

@@ -13,8 +13,9 @@ from dataclasses import dataclass
 import discord
 
 from ..config import WORK_ANSWER_SECONDS, WORK_COOLDOWN, WORK_PAY, WORK_PAY_WRONG, WORK_RANKS
+from .. import quests
 from ..database import credit, start_work_shift
-from ..progression import record_badges, send_notice
+from ..progression import record_badges, record_quest_event, send_notice
 from ..utils import fmt
 
 TOP_RANK_SHIFTS = WORK_RANKS[-1][0]  # reaching the top rank earns the Tycoon badge
@@ -192,6 +193,7 @@ class WorkView(discord.ui.View):
         self.mark_answers(chosen)
         await interaction.response.edit_message(embed=self.result_embed(correct, earned, balance, base), view=self)
         await self.award_top_rank(interaction)
+        await send_notice(interaction, record_quest_event(self.user_id, quests.WORK))
 
     async def on_timeout(self):
         if self.done:
@@ -207,6 +209,9 @@ class WorkView(discord.ui.View):
             except discord.HTTPException:
                 pass
             await self.award_top_rank(self.message_interaction)
+            await send_notice(self.message_interaction, record_quest_event(self.user_id, quests.WORK))
+        else:
+            record_quest_event(self.user_id, quests.WORK)
 
     async def award_top_rank(self, interaction: discord.Interaction):
         """The Tycoon badge once the player reaches the top rank (also for anyone already past it)."""

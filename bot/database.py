@@ -199,6 +199,31 @@ def init_db():
             place TEXT,
             message TEXT NOT NULL
         )''')
+        # /quests (bot/quests.py): each player's quests of a day, one row per slot (easy, medium, hard, golden).
+        # extra holds what a quest needs besides a number: the games played for "play 3 different games".
+        cursor.execute('''CREATE TABLE IF NOT EXISTS quest_days (
+            user_id INTEGER NOT NULL,
+            day TEXT NOT NULL,
+            slot TEXT NOT NULL,
+            quest TEXT NOT NULL,
+            progress INTEGER DEFAULT 0,
+            done INTEGER DEFAULT 0,
+            extra TEXT DEFAULT '',
+            PRIMARY KEY (user_id, day, slot)
+        )''')
+        # starter: the starter quests done so far (comma-separated ids); starter_done once the chain is over.
+        # replaced_day / bonus_day: the day the player last replaced a quest / got the bonus for all three.
+        cursor.execute('''CREATE TABLE IF NOT EXISTS quest_players (
+            user_id INTEGER PRIMARY KEY,
+            starter TEXT DEFAULT '',
+            starter_done INTEGER DEFAULT 0,
+            replaced_day TEXT,
+            bonus_day TEXT,
+            notice_day TEXT
+        )''')
+        # notice_day: the day the quests were last shown after the player's first command of a day
+        if "notice_day" not in [row[1] for row in cursor.execute("PRAGMA table_info(quest_players)")]:
+            cursor.execute("ALTER TABLE quest_players ADD COLUMN notice_day TEXT")
         # Challengers' bets held while a duel waits for an answer, so they can be refunded after a restart.
         cursor.execute('''CREATE TABLE IF NOT EXISTS pending_duels (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1214,6 +1239,98 @@ def get_badges(user_id) -> set[str]:
 
 
 # ============== Owner Statistics ==============
+
+# ============== Quests (the rules are in bot/quests.py) ==============
+
+def get_quest_player(user_id) -> tuple[set[str], bool, str | None, str | None] | None:
+    """(starter quests done, starter chain over, day a quest was last replaced, day of the last bonus), or None."""
+    with get_connection() as conn:
+        row = conn.execute("SELECT starter, starter_done, replaced_day, bonus_day FROM quest_players WHERE user_id = ?",
+                           (user_id,)).fetchone()
+    if row is None:
+        return None
+    return {s for s in row[0].split(",") if s}, bool(row[1]), row[2], row[3]
+
+
+def create_quest_player(user_id, starter_done: bool):
+    with get_connection() as conn:
+        conn.execute("INSERT OR IGNORE INTO quest_players (user_id, starter_done) VALUES (?, ?)",
+                     (user_id, int(starter_done)))
+
+
+def set_starter(user_id, done_ids: set[str], finished: bool) -> bool:
+    """Save the starter quests done. Returns False if the chain was already over (another game got there first)."""
+    with get_connection() as conn:
+        cursor = conn.execute("UPDATE quest_players SET starter = ?, starter_done = ? WHERE user_id = ? AND NOT starter_done",
+                              (",".join(sorted(done_ids)), int(finished), user_id))
+        return cursor.rowcount == 1
+
+
+def claim_quest_replace(user_id, day: str) -> bool:
+    """Use the day's one replacement. False if it was used already."""
+    with get_connection() as conn:
+        cursor = conn.execute("UPDATE quest_players SET replaced_day = ? WHERE user_id = ? "
+                              "AND (replaced_day IS NULL OR replaced_day != ?)", (day, user_id, day))
+        return cursor.rowcount == 1
+
+
+def claim_quest_bonus(user_id, day: str) -> bool:
+    """The bonus for all three quests, once a day. False if it was paid already."""
+    with get_connection() as conn:
+        cursor = conn.execute("UPDATE quest_players SET bonus_day = ? WHERE user_id = ? "
+                              "AND (bonus_day IS NULL OR bonus_day != ?)", (day, user_id, day))
+        return cursor.rowcount == 1
+
+
+def claim_quest_notice(user_id, day: str) -> bool:
+    """The day's quests shown after the first command, once a day. False if they were shown already."""
+    with get_connection() as conn:
+        cursor = conn.execute("UPDATE quest_players SET notice_day = ? WHERE user_id = ? "
+                              "AND (notice_day IS NULL OR notice_day != ?)", (day, user_id, day))
+        return cursor.rowcount == 1
+
+
+def get_quest_day(user_id, day: str) -> dict[str, tuple[str, int, bool, str]]:
+    """The day's quests by slot: {slot: (quest id, progress, done, extra)}."""
+    with get_connection() as conn:
+        rows = conn.execute("SELECT slot, quest, progress, done, extra FROM quest_days WHERE user_id = ? AND day = ?",
+                            (user_id, day)).fetchall()
+    return {slot: (quest, progress, bool(done), extra) for slot, quest, progress, done, extra in rows}
+
+
+def add_quest_day(user_id, day: str, quests: dict[str, str]):
+    """Give the day's quests ({slot: quest id}) unless the player has them already."""
+    with get_connection() as conn:
+        conn.executemany("INSERT OR IGNORE INTO quest_days (user_id, day, slot, quest) VALUES (?, ?, ?, ?)",
+                         [(user_id, day, slot, quest) for slot, quest in quests.items()])
+
+
+def replace_quest(user_id, day: str, slot: str, quest: str):
+    with get_connection() as conn:
+        conn.execute("UPDATE quest_days SET quest = ?, progress = 0, done = 0, extra = '' "
+                     "WHERE user_id = ? AND day = ? AND slot = ?", (quest, user_id, day, slot))
+
+
+def update_quest(user_id, day: str, slot: str, progress: int, done: bool, extra: str) -> bool:
+    """Save a quest's progress. Returns False if it was done already, so a reward is never paid twice."""
+    with get_connection() as conn:
+        cursor = conn.execute("UPDATE quest_days SET progress = ?, done = ?, extra = ? "
+                              "WHERE user_id = ? AND day = ? AND slot = ? AND NOT done",
+                              (progress, int(done), extra, user_id, day, slot))
+        return cursor.rowcount == 1
+
+
+def count_games(user_id) -> int:
+    """Games played since per-game stats were recorded."""
+    with get_connection() as conn:
+        return conn.execute("SELECT COALESCE(SUM(games), 0) FROM game_stats WHERE user_id = ?", (user_id,)).fetchone()[0]
+
+
+def is_veteran(user_id) -> bool:
+    with get_connection() as conn:
+        row = conn.execute("SELECT veteran FROM players WHERE user_id = ?", (user_id,)).fetchone()
+    return bool(row and row[0])
+
 
 def record_coin_event(user_id, kind: str, amount: int, detail: str = ""):
     """Log a big win or transfer. Small amounts are ignored to keep the table small."""

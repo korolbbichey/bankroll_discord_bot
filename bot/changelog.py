@@ -34,6 +34,16 @@ class Entry:
 
 # Newest first.
 CHANGELOG: list[Entry] = [
+    Entry("2026-12-08-quests", "2026-12-08", "Daily quests", (
+        "📋 `/quests`: three new quests every day, easy, medium and hard, for **50 to 200 coins** "
+        "(games with a bet of 10 or more count)",
+        "⭐ Finish all three for a **+150** bonus. Don't like one? Replace it, once a day. "
+        "Your first command of the day shows them too",
+        "🎓 New players start with a quick tour of the bot and the **Fresh Start** badge. "
+        "Played 10+ games already? It's yours after your next game (+100 coins)",
+        "🛟 A new player's first 10 games give back half of a loss, up to 25 coins",
+        "🌟 …and once in a while, something rare. You'll know it when you see it",
+    )),
     Entry("2026-12-02-portfolio", "2026-12-07", "Bankroll Markets", (  # the date: the planned release day
         "💼 Buy real crypto and stocks at their live price and hold them as long as you like: 1 coin here = $1",
         "📈 `/stocks market`: Nvidia, Apple, Tesla, SpaceX, the S&P 500, gold and more. Most trade even on weekends",
