@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from PIL import Image, ImageDraw, ImageFilter
 
 from . import terminal as t
+from .config import GOLDEN_QUEST_CHANCE
 from .profile_card import SCALE as S, _font
 
 W = 1000
@@ -44,7 +45,7 @@ class BoardData:
     reset: str                       # "7h 12m"
     quests: list[QuestView] = field(default_factory=list)
     bonus: int = 150
-    golden_chance: str = "1 in 100"
+    golden_chance: str = f"1 in {round(1 / GOLDEN_QUEST_CHANCE)}"
     winter: bool = False
 
 

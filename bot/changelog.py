@@ -34,6 +34,11 @@ class Entry:
 
 # Newest first.
 CHANGELOG: list[Entry] = [
+    Entry("2026-12-09-golden-odds", "2026-12-09", "Golden Quests more often", (
+        "🌟 A Golden Quest now shows up on **1 day in 30** instead of 1 in 100, so the 🌟 **Golden Ticket** badge "
+        "is within reach. `/badges` tells how it works",
+        "🔗 `/help` links the bot's source code on GitHub",
+    ), kind="patch"),
     Entry("2026-12-08-trade-names", "2026-12-08", "Whose trade is it", (
         "🧾 A trade ticket now names who bought or sold: anyone can press the stock buttons under `/stocks market`",
     ), kind="patch"),

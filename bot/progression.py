@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 import discord
 
 from .config import (XP_PER_GAME, XP_PER_WIN, DAILY_LEVEL_REWARD_LIMIT, LEVEL_UP_REWARD, BAILOUT_AMOUNT, MIN_BET,
-                     VOTE_REWARD, WORK_COOLDOWN, badge_coins)
+                     VOTE_REWARD, WORK_COOLDOWN, GOLDEN_QUEST_CHANCE, badge_coins)
 from . import markets, quests
 from .database import (
     record_game_result, get_game_stats, award_badges, get_balance, get_rank, get_player_count, credit,
@@ -108,7 +108,8 @@ BADGES = [
     Badge("podium", "🏆", "Podium", "Reach the top 3 of the leaderboard"),
     Badge("tycoon", "💼", "Tycoon", "Reach the top /work rank: 300 shifts"),
     Badge("fresh_start", "🎓", "Fresh Start", "Finish the starter quests, or have 10+ games from before them"),
-    Badge("golden_ticket", "🌟", "Golden Ticket", "Finish a Golden Quest"),
+    Badge("golden_ticket", "🌟", "Golden Ticket", f"Finish a Golden Quest: on 1 day in {round(1 / GOLDEN_QUEST_CHANCE)}, "
+          "/quests shows a fourth one"),
 ]
 BADGES_BY_ID = {badge.id: badge for badge in BADGES}
 

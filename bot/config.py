@@ -119,7 +119,7 @@ STOCKS = ["NVDA", "AAPL", "GOOGL", "TSLA", "SPY", "QQQ", "MSTR", "SPCX", "HOOD",
 QUEST_REWARDS = {"easy": 50, "medium": 100, "hard": 200, "golden": 3000}
 QUEST_BONUS = 150              # for all three of a day
 QUEST_MIN_BET = 10
-GOLDEN_QUEST_CHANCE = 0.01     # a day's chance of a Golden Quest, a fourth quest: about once a week among ~15 players
+GOLDEN_QUEST_CHANCE = 1 / 30   # a day's chance of a Golden Quest, a fourth quest: about once a month of play per player
 # Insurance for new players: their first games give back half of a loss, at most this much a game.
 INSURED_GAMES = 10
 INSURANCE_MAX = 25
