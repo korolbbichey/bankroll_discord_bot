@@ -19,7 +19,10 @@ NOTICE_MAX_LINES = 8
 UPDATES_SHOWN = 5
 KINDS = ("major", "minor", "patch")
 # A teaser of the next big update, shown at the top of /updates. None when there's nothing to tease.
-COMING_SOON: str | None = None
+COMING_SOON: str | None = (
+    "❄️ **Winter edition, Monday Dec 14:** an advent calendar with a door a day, a winter season with prizes "
+    "and a shop for your profile card. Something big opens on New Year's Day"
+)
 
 
 @dataclass(frozen=True)
