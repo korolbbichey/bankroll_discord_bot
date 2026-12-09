@@ -112,6 +112,9 @@ BADGES = [
           "/quests shows a fourth one"),
     Badge("advent_2026", "🎁", "Advent 2026", "Open the Dec 31 door of the winter calendar: /advent"),
     Badge("winter_2027", "🎆", "Winter 2027", "Open 12 doors of the winter calendar, then the New Year's door"),
+    Badge("winter_champion", "👑", "Winter Champion", "Win the winter season 2026/27: gain the most by Jan 7"),
+    Badge("winter_runner_up", "⛄", "Winter Runner-up", "Finish 2nd in the winter season 2026/27"),
+    Badge("winter_podium", "❄️", "Winter Podium", "Finish 3rd in the winter season 2026/27"),
 ]
 BADGES_BY_ID = {badge.id: badge for badge in BADGES}
 

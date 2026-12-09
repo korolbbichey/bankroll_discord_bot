@@ -71,12 +71,15 @@ BADGE_RARITY = {
     "full_house": "legendary", "tycoon": "legendary",
     "fresh_start": "common", "golden_ticket": "legendary",
     "advent_2026": "epic", "winter_2027": "legendary",
+    "winter_champion": "legendary", "winter_runner_up": "legendary", "winter_podium": "legendary",
 }
 BADGE_REWARDS = {"common": 50, "rare": 150, "epic": 500, "legendary": 1500}
 # Badges that pay more or less than their rarity: Full House is ~1 in 36,000 spins. Fresh Start is the reward for
 # the starter quests; Golden Ticket comes on top of a Golden Quest's 3,000.
-# Winter 2027 comes with the advent's 5,000 coins, so the badge itself pays a little.
-BADGE_REWARD_OVERRIDES = {"full_house": 10_000, "fresh_start": 100, "golden_ticket": 500, "winter_2027": 500}
+# Winter 2027 comes with the advent's 5,000 coins and the season badges with the season's prizes, so the badges
+# themselves pay a little.
+BADGE_REWARD_OVERRIDES = {"full_house": 10_000, "fresh_start": 100, "golden_ticket": 500, "winter_2027": 500,
+                          "winter_champion": 500, "winter_runner_up": 500, "winter_podium": 500}
 
 
 def badge_coins(badge_id: str) -> int:
@@ -136,6 +139,13 @@ ADVENT_CLAIM_UNTIL = "2027-01-07"
 ADVENT_NEED = 12
 ADVENT_FINAL_COINS = 5000
 ADVENT_GOLDEN_FALLBACK = 300   # a Golden Quest door when the player can't get one today (starter quests, or one fell)
+
+# The winter season (bot/season.py): ranked by net worth gained from SEASON_FIRST to the end of SEASON_LAST (UTC).
+# The top 3 get coins and a badge, places 4-10 a little.
+SEASON_FIRST, SEASON_LAST = "2026-12-14", "2027-01-07"
+SEASON_PRIZES = {1: 25_000, 2: 15_000, 3: 10_000}
+SEASON_TOP10_PRIZE = 2_000
+SEASON_BADGES = {1: "winter_champion", 2: "winter_runner_up", 3: "winter_podium"}
 
 # /vote: coins for a vote on top.gg (once every 12 hours). Top.gg counts weekend votes double, and so do we.
 VOTE_REWARD = 500

@@ -2,9 +2,11 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import discord
+from discord import app_commands
 import pytest
 
 import main
+from bot.progression import BADGES
 from bot.config import STARTING_BALANCE, ANNOUNCEMENT_ID
 
 from bot.utils import BetTransformer
@@ -111,20 +113,45 @@ def test_pay(bot, db):
     assert db.get_leaderboard(1)[0][2] == "Bob", "the recipient's name is stored too"
 
 
-def run_leaderboard(bot, interaction):
+def run_leaderboard(bot, interaction, board: str = "all"):
+    """/leaderboard with the board picked, so the tests don't depend on whether the season is on today."""
     async def go():
-        await command(bot, "leaderboard").callback(interaction)
+        await command(bot, "leaderboard").callback(interaction, app_commands.Choice(name=board, value=board))
         interaction.response.defer.assert_awaited()
         return interaction.followup.send.call_args.kwargs
     return asyncio.run(go())
+
+
+def test_the_season_board_ranks_what_was_gained(bot, db, monkeypatch):
+    from bot import season
+    monkeypatch.setattr(season, "is_on", lambda now=None: True)
+    for user_id, balance in ((1, 400_000), (2, 100), (3, 5000)):
+        db.set_balance(user_id, balance)
+        db.save_username(user_id, f"P{user_id}", "")
+    db.start_season({}, "2026-12-14 00:00")
+    db.credit(2, 900)
+    db.credit(3, 100)
+    captured = capture_card(monkeypatch)
+    run_leaderboard(bot, make_interaction(1, done=False), "season")
+    assert [(e.name, e.balance) for e in captured["entries"]] == [("P2", 900), ("P3", 100)], "only who gained"
+    assert captured["viewer"].rank == 3 and captured["viewer"].balance == 0
+    assert captured["style"]["title"] == "Winter Season" and captured["style"]["signed"] is True
+
+
+def test_the_season_board_outside_the_season(bot, db, monkeypatch):
+    from bot import season
+    monkeypatch.setattr(season, "is_on", lambda now=None: False)
+    interaction = make_interaction(1, done=False)
+    asyncio.run(command(bot, "leaderboard").callback(interaction, app_commands.Choice(name="s", value="season")))
+    assert "winter season" in interaction.response.send_message.call_args.args[0]
 
 
 def capture_card(monkeypatch):
     """Replace drawing with a recorder of what would be drawn."""
     captured = {}
 
-    def fake_render(entries, total_players, viewer, winter):
-        captured.update(entries=entries, total_players=total_players, viewer=viewer, winter=winter)
+    def fake_render(entries, total_players, viewer, winter, **style):
+        captured.update(entries=entries, total_players=total_players, viewer=viewer, winter=winter, style=style)
         return b"gif"
     monkeypatch.setattr(main.economy, "render_chip_leaderboard", fake_render)
     return captured
@@ -304,7 +331,7 @@ def test_profile_falls_back_to_text(bot, db, monkeypatch):
     embed = text_profile(bot, monkeypatch, make_interaction(1, user=make_user(1, global_name="Alice")))
     assert embed.title == "🪙 Alice"
     assert embed.description.startswith("**Rookie** · Level 1\n")
-    assert [f.name for f in embed.fields] == ["💰 Wallet", "🏅 Badges (0/28)", "📊 Stats"]
+    assert [f.name for f in embed.fields] == ["💰 Wallet", f"🏅 Badges (0/{len(BADGES)})", "📊 Stats"]
     assert "2,500" in embed.fields[0].value and "Rank #1" in embed.fields[0].value
     assert "None yet" in embed.fields[1].value and "🔒 Next:" in embed.fields[1].value
     assert "Lucky symbol 🍒" in embed.fields[2].value
@@ -321,7 +348,7 @@ def test_text_profile_shows_level_badges_and_favorite_game(bot, db, monkeypatch)
     db.update_blackjack_stats(1, 10, True)
     embed = text_profile(bot, monkeypatch, make_interaction(1, user=make_user(1, global_name="Alice")))
     assert "Level 2" in embed.description and "35 / 200 XP" in embed.description
-    assert embed.fields[1].name == "🏅 Badges (2/28)"
+    assert embed.fields[1].name == f"🏅 Badges (2/{len(BADGES)})"
     assert "🍀 First Win" in embed.fields[1].value and "🃏 Natural 21" in embed.fields[1].value
     assert "Favorite game: **Slots**" in embed.fields[2].value
     assert "📅 Playing since" in embed.fields[2].value
@@ -336,7 +363,7 @@ def test_badges_command(bot, db):
         assert interaction.response.send_message.call_args.kwargs["ephemeral"] is True
         return sent_embed(interaction.response.send_message)
     embed = asyncio.run(go())
-    assert embed.title == "🏅 Alice's badges — 1 / 28"
+    assert embed.title == f"🏅 Alice's badges — 1 / {len(BADGES)}"
     assert "🍀 **First Win** — Win any game" in embed.description
     assert "🔒 **Explorer**" in embed.description
 

@@ -39,7 +39,7 @@ TOWERS = {
 }
 CHIP_W, CHIP_T = 96, 10          # a chip's width and thickness, in final pixels
 TOWER_MAX, TOWER_MIN = 250, 40   # tower heights for #1 and the least a tower gets
-HEADER, TOWERS_H, ROW_H = 118, 500, 50
+HEADER, TOWERS_H, ROW_H = 132, 500, 50
 BUILD_FRAMES, FRAME_MS, HOLD_MS = 22, 60, 60_000
 CLEAR = 255  # the see-through colour index of the GIF
 
@@ -118,7 +118,11 @@ def _name(d, name: str, x: float, y: float, size: int, max_w: int, anchor: str =
         start += font.getlength(text)
 
 
-def _row(img: Image.Image, entry: LeaderboardEntry, top: float, mini: Image.Image):
+def amount(value: int, signed: bool) -> str:
+    return f"{value:+,}" if signed else f"{value:,}"
+
+
+def _row(img: Image.Image, entry: LeaderboardEntry, top: float, mini: Image.Image, signed: bool):
     mid = top + ROW_H / 2
     if entry.is_viewer:  # on its own layer: drawing straight onto the felt would replace it, not tint it
         layer = Image.new("RGBA", img.size)
@@ -134,7 +138,7 @@ def _row(img: Image.Image, entry: LeaderboardEntry, top: float, mini: Image.Imag
     _name(d, entry.name, 150, mid + 7, 19, 420, anchor="ls", weight="Bold")
     d.text(((W - 290) * S, (mid + 6) * S), f"LV {entry.level}", font=_font(13, "SemiBold"), fill=MUTED + (255,),
            anchor="rs")
-    d.text(((W - 98) * S, (mid + 7) * S), f"{entry.balance:,}", font=_font(20, "ExtraBold"), fill=TEXT + (255,),
+    d.text(((W - 98) * S, (mid + 7) * S), amount(entry.balance, signed), font=_font(20, "ExtraBold"), fill=TEXT + (255,),
            anchor="rs")
     img.alpha_composite(mini, (int((W - 84) * S), int(mid * S - mini.height / 2)))
     if not entry.is_viewer:
@@ -146,16 +150,15 @@ def _row(img: Image.Image, entry: LeaderboardEntry, top: float, mini: Image.Imag
         img.alpha_composite(dots)
 
 
-def _base(entries, total: int, viewer, h: int) -> Image.Image:
+def _base(entries, viewer, h: int, title: str, subtitle: str, signed: bool) -> Image.Image:
     img = _felt(h)
     d = ImageDraw.Draw(img)
-    title = "L E A D E R B O A R D"
+    title = " ".join(title.upper())
     d.text((W / 2 * S, 66 * S), title, font=_font(34, "ExtraBold"), fill=GOLD_TEXT + (255,), anchor="ms")
     tw = _font(34, "ExtraBold").getlength(title) / S
     for x0, x1 in ((W / 2 - tw / 2 - 150, W / 2 - tw / 2 - 24), (W / 2 + tw / 2 + 24, W / 2 + tw / 2 + 150)):
         d.line((x0 * S, 54 * S, x1 * S, 54 * S), fill=GOLD_TEXT + (150,), width=S)
-    sub = f"{total:,} PLAYERS  ·  NET WORTH = BALANCE + CRYPTO + STOCKS"
-    d.text((W / 2 * S, 96 * S), sub, font=_font(13, "Bold"), fill=GOLD_TEXT + (200,), anchor="ms")
+    d.text((W / 2 * S, 96 * S), subtitle, font=_font(13, "Bold"), fill=GOLD_TEXT + (200,), anchor="ms")
 
     base_y = HEADER + 300
     shadows = Image.new("RGBA", img.size)
@@ -184,12 +187,27 @@ def _base(entries, total: int, viewer, h: int) -> Image.Image:
         mini_stack.alpha_composite(mini, (0, 2 * lift - i * lift))
     top = HEADER + TOWERS_H
     for entry in entries[3:]:
-        _row(img, entry, top, mini_stack)
+        _row(img, entry, top, mini_stack, signed)
         top += ROW_H
     if viewer:
         d.text((40 * S, (top + 26) * S), "YOU", font=_font(12, "ExtraBold"), fill=GOLD_TEXT + (220,), anchor="ls")
-        _row(img, viewer, top + 30, mini_stack)
+        _row(img, viewer, top + 30, mini_stack, signed)
     return img.resize((W, h), Image.LANCZOS)
+
+
+def _palette(still: Image.Image, towers: Image.Image) -> Image.Image:
+    """
+    One palette for every frame: 125 colours for the felt and the rows (its soft light needs many greens, or it
+    shows rings) and 130 for the chips and the counters. Index 255 stays free for see-through.
+    """
+    colors = []
+    for part, count in ((still, 125), (towers, 130)):
+        quantized = part.quantize(colors=count, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        colors += quantized.getpalette()[:count * 3]
+    palette = Image.new("P", (1, 1))
+    # the free index is a colour no pixel is near, so nothing turns see-through by being closest to it
+    palette.putpalette(colors + [255, 0, 255] * (256 - len(colors) // 3))
+    return palette
 
 
 def _frame_font(size: int) -> ImageFont.FreeTypeFont:
@@ -211,13 +229,18 @@ def _snow(frame: Image.Image, f: int, flakes: list[tuple[float, float, float, fl
 # ---------- the picture ----------
 
 def render_chip_leaderboard(entries: list[LeaderboardEntry], total_players: int,
-                            viewer: LeaderboardEntry | None = None, winter: bool = False) -> bytes:
-    """entries are ordered from rank 1 and hold at most 10 players."""
+                            viewer: LeaderboardEntry | None = None, winter: bool = False, title: str = "Leaderboard",
+                            subtitle: str | None = None, signed: bool = False) -> bytes:
+    """
+    entries are ordered from rank 1 and hold at most 10 players. signed shows amounts as +1,234 (the season's
+    gains, which can be below zero).
+    """
     podium = entries[:3]
     rows = len(entries[3:]) + (1.6 if viewer else 0)
     h = int(HEADER + TOWERS_H + rows * ROW_H + 30)
     heights = dict(zip([entry.rank for entry in podium], tower_heights([entry.balance for entry in podium])))
-    base = _base(entries, total_players, viewer, h)
+    subtitle = subtitle or f"{total_players:,} PLAYERS  ·  NET WORTH = BALANCE + CRYPTO + STOCKS"
+    base = _base(entries, viewer, h, title, subtitle, signed)
     chips = {rank: _chip_set(TOWERS[rank][1:]) for rank in heights}
     base_y = HEADER + 300
     rng = random.Random(3)
@@ -246,7 +269,7 @@ def render_chip_leaderboard(entries: list[LeaderboardEntry], total_players: int,
             top = base_y - count * CHIP_T - max(0.0, falling) - 46  # above the top face and a falling chip
             shown = round(entry.balance * eased) if f < BUILD_FRAMES else entry.balance
             color = (255, 226, 130) if rank == 1 else TEXT
-            d.text((cx, top), f"{shown:,}", font=amount_font, fill=color, anchor="ms")
+            d.text((cx, top), amount(shown, signed), font=amount_font, fill=color, anchor="ms")
         if winter:
             _snow(frame, f, flakes, snow_bottom)
         frames.append(frame.convert("RGB"))
@@ -254,7 +277,7 @@ def render_chip_leaderboard(entries: list[LeaderboardEntry], total_players: int,
     out = io.BytesIO()
     # one palette for all frames, taken from the finished picture: unchanged pixels stay the same colour index,
     # so the GIF only stores what moved
-    palette = frames[-1].quantize(colors=255, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+    palette = _palette(base.convert("RGB"), frames[-1].crop((0, HEADER, W, HEADER + 320)))
     indexed = [frame.quantize(palette=palette, dither=Image.Dither.NONE) for frame in frames]
     # every frame after the first only keeps the pixels that changed; the rest is see-through (index 255), so the
     # frame below shows and long runs of it compress to almost nothing

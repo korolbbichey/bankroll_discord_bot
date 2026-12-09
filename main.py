@@ -19,13 +19,14 @@ from bot.config import DB_FILE, ADMIN_GUILD_ID, BOT_STATUS, ANNOUNCEMENT_ID, REV
 from bot.database import (
     init_db, mark_announcement_shown, refund_pending_duels, refund_open_crypto_bets, save_username, take_backpay_notice,
     get_changelog_seen, mark_changelog_seen, take_xp_comeback_notice, take_topup_notice, claim_review_ask,
+    take_season_prize_notice,
 )
 from bot import changelog
 from bot.progression import xp_for_level
 from bot.utils import display_name, avatar_hash, InvalidBet
 from bot.commands import economy, admin, general, work, feedback, vote, quests, advent
 from bot.games import slots, blackjack, coinflip, duel, roulette, crypto, portfolio
-from bot import backup, crypto_feed, stock_feed
+from bot import backup, crypto_feed, season, stock_feed
 
 # Setup logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -93,6 +94,7 @@ class BankRollBot(commands.Bot):
         stock_feed.feed.start()
         self.worth_task = asyncio.create_task(portfolio.keep_worth_history())
         self.backup_task = asyncio.create_task(backup.keep_backing_up(self))
+        self.season_task = asyncio.create_task(season.keep_season())
 
         synced = await self.tree.sync()
         logger.info("Synced %d command(s) globally.", len(synced))
@@ -109,6 +111,7 @@ class BankRollBot(commands.Bot):
         await self.maybe_tell_backpay(interaction)
         await self.maybe_tell_xp_comeback(interaction)
         await self.maybe_tell_topup(interaction)
+        await self.maybe_tell_season_prize(interaction)
         await self.maybe_tell_changes(interaction)
         await quests.maybe_show_quests(interaction)
         await self.maybe_ask_review(interaction)
@@ -178,6 +181,22 @@ class BankRollBot(commands.Bot):
                     "you already had. See every reward with `/badges`.", ephemeral=True)
         except Exception:
             logger.exception("Failed to tell about the badge top-up")
+
+    async def maybe_tell_season_prize(self, interaction: discord.Interaction):
+        """Tell a player, privately and once, about their winter season prize (paid when the season ended)."""
+        if not interaction.response.is_done():
+            return
+        try:
+            prize = take_season_prize_notice(interaction.user.id)
+            if prize:
+                rank, coins = prize
+                badge = {1: " and the 👑 **Winter Champion** badge", 2: " and the ⛄ **Winter Runner-up** badge",
+                         3: " and the ❄️ **Winter Podium** badge"}.get(rank, "")
+                await interaction.followup.send(
+                    f"❄️ The winter season is over and you finished **#{rank}**! You got **+{coins:,} coins**{badge}. "
+                    "Thanks for playing!", ephemeral=True)
+        except Exception:
+            logger.exception("Failed to tell about the season prize")
 
     async def maybe_tell_changes(self, interaction: discord.Interaction):
         """Tell a player, privately and once, what changed since they were last told (bot/changelog.py)."""

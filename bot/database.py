@@ -234,6 +234,22 @@ def init_db():
             user_id INTEGER PRIMARY KEY,
             at TEXT NOT NULL
         )''')
+        # The winter season (bot/season.py): everyone's net worth when it started, moved by /pay so coins sent
+        # between players never count as gained; meta holds when it started and when the prizes were paid.
+        cursor.execute('''CREATE TABLE IF NOT EXISTS season_start (
+            user_id INTEGER PRIMARY KEY,
+            worth INTEGER NOT NULL
+        )''')
+        cursor.execute('''CREATE TABLE IF NOT EXISTS season_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )''')
+        cursor.execute('''CREATE TABLE IF NOT EXISTS season_prizes (
+            user_id INTEGER PRIMARY KEY,
+            rank INTEGER NOT NULL,
+            coins INTEGER NOT NULL,
+            notified INTEGER DEFAULT 0
+        )''')
         # Looks for the /profile card a player owns (from /shop or the advent), and where each came from.
         cursor.execute('''CREATE TABLE IF NOT EXISTS cosmetics (
             user_id INTEGER NOT NULL,
@@ -415,6 +431,22 @@ def _add_pay(cursor, from_id, to_id, amount: int):
     """, (from_id, to_id, amount))
 
 
+def _season_pay(cursor, from_id, to_id, amount: int):
+    """
+    While the winter season runs, coins sent with /pay move the two players' starting worth too, so they're
+    neither gained by the receiver nor lost by the sender: a second account can't feed someone's season.
+    """
+    running = cursor.execute("SELECT 1 FROM season_meta WHERE key = 'started' AND NOT EXISTS "
+                             "(SELECT 1 FROM season_meta WHERE key = 'ended')").fetchone()
+    if not running:
+        return
+    for user_id, change in ((to_id, amount), (from_id, -amount)):
+        cursor.execute("""
+            INSERT INTO season_start (user_id, worth) VALUES (?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET worth = worth + ?
+        """, (user_id, STARTING_BALANCE + change, change))
+
+
 OLD_DAILY_XP_LIMIT = 1500
 
 
@@ -485,6 +517,7 @@ def transfer(from_id, to_id, amount: int) -> bool:
             return False
         cursor.execute("UPDATE currency SET balance = balance + ? WHERE user_id = ?", (amount, to_id))
         _add_pay(cursor, from_id, to_id, amount)
+        _season_pay(cursor, from_id, to_id, amount)
         return True
 
 
@@ -807,6 +840,68 @@ def get_leaderboard_row(user_id, prices: dict[str, float] | None = None
         cursor = conn.cursor()
         cursor.execute(table + _LEADERBOARD_COLUMNS + " WHERE c.user_id = ?", params + [user_id])
         return cursor.fetchone()
+
+
+# ============== Winter season ==============
+
+def season_state() -> dict[str, str]:
+    """When the season started and ended (prizes paid), as stored: {"started": ..., "ended": ...}."""
+    with get_connection() as conn:
+        return dict(conn.execute("SELECT key, value FROM season_meta").fetchall())
+
+
+def start_season(prices: dict[str, float] | None, at: str) -> bool:
+    """Remember everyone's net worth now as their start. False if the season had started already."""
+    table, params = _worth_table(prices)
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("INSERT OR IGNORE INTO season_meta (key, value) VALUES ('started', ?)", (at,))
+        if cursor.rowcount != 1:
+            return False
+        cursor.execute(table + "INSERT OR IGNORE INTO season_start (user_id, worth) SELECT user_id, worth FROM worth",
+                       params)
+        return True
+
+
+def get_season_board(prices: dict[str, float] | None) -> list[tuple[int, int, str | None, str | None, int]]:
+    """
+    Every player as (user_id, gained, username, avatar_hash, xp), most gained first. Players who came after the
+    season started count from the coins every new player gets.
+    """
+    table, params = _worth_table(prices)
+    with get_connection() as conn:
+        return conn.execute(table + """
+            SELECT c.user_id, w.worth - COALESCE(s.worth, ?) AS gained, c.username, c.avatar_hash, COALESCE(p.xp, 0)
+            FROM currency c JOIN worth w ON w.user_id = c.user_id
+            LEFT JOIN season_start s ON s.user_id = c.user_id LEFT JOIN players p ON p.user_id = c.user_id
+            ORDER BY gained DESC, c.user_id
+        """, params + [STARTING_BALANCE]).fetchall()
+
+
+def end_season(prizes: list[tuple[int, int, int]], at: str) -> bool:
+    """Pay the season's prizes, (user_id, rank, coins) each, once. False if they were paid already."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("INSERT OR IGNORE INTO season_meta (key, value) VALUES ('ended', ?)", (at,))
+        if cursor.rowcount != 1:
+            return False
+        for user_id, rank, coins in prizes:
+            _ensure_account(cursor, user_id)
+            cursor.execute("UPDATE currency SET balance = balance + ? WHERE user_id = ?", (coins, user_id))
+            cursor.execute("INSERT INTO season_prizes (user_id, rank, coins) VALUES (?, ?, ?)", (user_id, rank, coins))
+            cursor.execute("INSERT INTO coin_events (at, user_id, kind, amount, detail) VALUES (?, ?, ?, ?, ?)",
+                           (at, user_id, "season", coins, f"winter season #{rank}"))
+        return True
+
+
+def take_season_prize_notice(user_id) -> tuple[int, int] | None:
+    """(rank, coins) of the player's season prize if they haven't been told yet, and mark them as told."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE season_prizes SET notified = 1 WHERE user_id = ? AND notified = 0", (user_id,))
+        if cursor.rowcount != 1:
+            return None
+        return cursor.execute("SELECT rank, coins FROM season_prizes WHERE user_id = ?", (user_id,)).fetchone()
 
 
 def save_username(user_id, username: str, avatar_hash: str | None = None) -> bool:

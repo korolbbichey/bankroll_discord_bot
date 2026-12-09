@@ -40,6 +40,7 @@ BADGE_ICONS = {
     "duelist": "2694", "duel_5": "1f947", "streak_3": "1f331", "week_streak": "1f525", "month_streak": "26a1",
     "generous": "1f91d", "max_bet": "1f4b8", "rich": "1f911", "podium": "1f3c6", "tycoon": "1f4bc",
     "fresh_start": "1f393", "golden_ticket": "1f31f", "advent_2026": "1f381", "winter_2027": "1f386",
+    "winter_champion": "1f451", "winter_runner_up": "26c4", "winter_podium": "2744",
 }
 BADGES_PER_ROW = -(-len(BADGE_ICONS) // 2)  # always two rows
 RARITY_METALS = {  # (light, dark) of the medal's rim

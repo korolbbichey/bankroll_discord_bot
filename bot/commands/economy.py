@@ -5,14 +5,15 @@ Economy commands for the BankRoll Discord Bot.
 import asyncio
 import io
 import logging
+from dataclasses import dataclass
 from datetime import datetime
 
 import discord
 from discord import app_commands
 
 from ..config import (
-    BADGE_RARITY, BAILOUT_AMOUNT, COIN_EVENT_MIN, MAX_TRANSFER, MIN_BET, QUICK_PLAY_BET, STARTING_BALANCE, WINTER_EVENT,
-    badge_coins,
+    BADGE_RARITY, BAILOUT_AMOUNT, COIN_EVENT_MIN, MAX_TRANSFER, MIN_BET, QUICK_PLAY_BET, SEASON_PRIZES,
+    STARTING_BALANCE, WINTER_EVENT, badge_coins,
 )
 from ..games.blackjack import start_blackjack
 from ..games.coinflip import start_coinflip
@@ -23,7 +24,7 @@ from ..database import (
     claim_bailout, get_leaderboard_row, get_user_profile, record_coin_event, transfer, save_username, get_player_progress, get_game_stats, get_badges,
     get_pay_stats, crypto_value,
 )
-from .. import markets
+from .. import markets, season
 from ..chip_leaderboard import LeaderboardEntry, render_chip_leaderboard
 from ..profile_card import CardData, render_profile_card
 from ..utils import fmt, display_name, avatar_hash, DRAW_SLOTS
@@ -54,6 +55,41 @@ def streak_text(days: int) -> str:
 
 def games_text(count: int) -> str:
     return f"{fmt(count)} game{'s' if count != 1 else ''}"
+
+
+@dataclass
+class Board:
+    """One ranking for /leaderboard: its top rows, the viewer's place in it, and how it's titled."""
+    rows: list
+    viewer_rank: int | None
+    viewer_row: tuple | None
+    total: int
+    title: str
+    text_title: str
+    subtitle: str | None = None
+    signed: bool = False
+    empty: str = ""
+
+    def amount(self, value: int) -> str:
+        return f"{value:+,}" if self.signed else fmt(value)
+
+
+def all_time_board(viewer_id: int) -> Board:
+    prices = crypto_prices()
+    return Board(get_leaderboard(LEADERBOARD_SIZE, prices), get_rank(viewer_id, prices),
+                 get_leaderboard_row(viewer_id, prices), get_player_count(), "Leaderboard",
+                 "🏆 Leaderboard — Top Richest Players")
+
+
+def season_board(viewer_id: int) -> Board:
+    """The winter season: net worth gained since it started. Only players who gained something are ranked."""
+    everyone = season.board(crypto_prices())
+    place = next(((rank, row) for rank, row in enumerate(everyone, start=1) if row[0] == viewer_id), (None, None))
+    prizes = " / ".join(f"{coins // 1000}K" for coins in SEASON_PRIZES.values())
+    return Board([row for row in everyone[:LEADERBOARD_SIZE] if row[1] > 0], *place, len(everyone),
+                 "Winter Season", "❄️ Winter season — gained since Dec 14",
+                 f"GAINED SINCE DEC 14  ·  {season.ends_text().upper()}  ·  TOP 3 WIN {prizes}", signed=True,
+                 empty="Nobody has gained anything yet. Be the first!")
 
 
 def safe_badges(user_id, badge_ids: list[str], check_wealth: bool = False):
@@ -222,10 +258,11 @@ def setup(client):
                          if claim.streak >= days]
         await send_notice(interaction, safe_badges(interaction.user.id, streak_badges, check_wealth=True))
 
-    async def resolve_unknown_players(rows: list) -> list:
+    async def resolve_unknown_players(rows: list) -> bool:
         """
         Look up players whose name or avatar hash isn't stored yet (e.g. they only received /pay, or haven't
-        played since avatars started being stored). Each player is only looked up once, then it comes from the database.
+        played since avatars started being stored). Each player is only looked up once, then it comes from the
+        database. Returns whether any was looked up, so the rows are read again.
         """
         unknown = [row[0] for row in rows if not row[2] or row[3] is None]
         for user_id in unknown:
@@ -234,26 +271,20 @@ def setup(client):
             except discord.HTTPException:
                 continue
             save_username(user_id, display_name(user), avatar_hash(user))
-        return get_leaderboard(LEADERBOARD_SIZE, crypto_prices()) if unknown else rows
+        return bool(unknown)
 
-    def leaderboard_embed(rows: list, viewer_id: int) -> discord.Embed:
+    def leaderboard_embed(board: Board) -> discord.Embed:
         """The text version of the leaderboard, used when the image card can't be drawn."""
         medals = {1: "🥇", 2: "🥈", 3: "🥉"}
         lines = []
-        for i, (_, user_balance, username, _, _) in enumerate(rows, start=1):
+        for i, (_, value, username, _, _) in enumerate(board.rows, start=1):
             name = discord.utils.escape_markdown(username or "Unknown player")
-            lines.append(f"{medals.get(i, f'`{i}.`')} **{name}** — {fmt(user_balance)} coins")
-
-        embed = discord.Embed(
-            title="🏆 Leaderboard — Top Richest Players",
-            description="\n".join(lines),
-            color=discord.Color.gold()
-        )
-        footer = f"👥 Total players: {fmt(get_player_count())}"
-        prices = crypto_prices()
-        rank = get_rank(viewer_id, prices)
-        if rank:
-            footer = f"Your position: #{rank} • 💰 {fmt(get_leaderboard_row(viewer_id, prices)[1])}\n" + footer
+            lines.append(f"{medals.get(i, f'`{i}.`')} **{name}** — {board.amount(value)} coins")
+        embed = discord.Embed(title=board.text_title, description="\n".join(lines) or board.empty,
+                              color=discord.Color.gold())
+        footer = f"👥 Total players: {fmt(board.total)}"
+        if board.viewer_rank:
+            footer = f"Your position: #{board.viewer_rank} • 💰 {board.amount(board.viewer_row[1])}\n" + footer
         embed.set_footer(text=footer)
         return embed
 
@@ -267,44 +298,54 @@ def setup(client):
         except Exception:
             return None  # a changed avatar or a slow network: the card shows the first letter instead
 
-    async def draw_leaderboard(rows: list, viewer: discord.abc.User) -> bytes:
-        prices = crypto_prices()
-        viewer_row = get_leaderboard_row(viewer.id, prices)
-        viewer_rank = get_rank(viewer.id, prices)
-        viewer_outside = viewer_row is not None and viewer_rank > len(rows)
-
+    async def draw_leaderboard(board: Board, viewer: discord.abc.User) -> bytes:
+        rows = board.rows
+        viewer_outside = board.viewer_row is not None and board.viewer_rank > len(rows)
         avatars = await asyncio.gather(*[download_avatar(row[0], row[3]) for row in rows])
         viewer_avatar = await download_avatar(viewer.id, avatar_hash(viewer)) if viewer_outside else None
 
         entries = [
-            LeaderboardEntry(rank, username or "Player", user_balance, level_for_xp(xp), avatar, user_id == viewer.id)
-            for rank, ((user_id, user_balance, username, _, xp), avatar) in enumerate(zip(rows, avatars), start=1)
+            LeaderboardEntry(rank, username or "Player", value, level_for_xp(xp), avatar, user_id == viewer.id)
+            for rank, ((user_id, value, username, _, xp), avatar) in enumerate(zip(rows, avatars), start=1)
         ]
         viewer_entry = None
         if viewer_outside:
-            viewer_entry = LeaderboardEntry(viewer_rank, display_name(viewer), viewer_row[1],
-                                            level_for_xp(viewer_row[4]), viewer_avatar, True)
-
+            viewer_entry = LeaderboardEntry(board.viewer_rank, display_name(viewer), board.viewer_row[1],
+                                            level_for_xp(board.viewer_row[4]), viewer_avatar, True)
         async with DRAW_SLOTS:
-            return await asyncio.to_thread(render_chip_leaderboard, entries, get_player_count(), viewer_entry,
-                                           WINTER_EVENT)
+            return await asyncio.to_thread(render_chip_leaderboard, entries, board.total, viewer_entry, WINTER_EVENT,
+                                           title=board.title, subtitle=board.subtitle, signed=board.signed)
 
-    @client.tree.command(name="leaderboard", description="Show the top users with the most virtual currency")
-    async def leaderboard(interaction: discord.Interaction):
-        rows = get_leaderboard(LEADERBOARD_SIZE, crypto_prices())
-
-        if not rows:
+    @client.tree.command(name="leaderboard", description="The richest players, or the winter season's ranking")
+    @app_commands.describe(board="The winter season (who gained the most since Dec 14) or all time")
+    @app_commands.choices(board=[app_commands.Choice(name="Winter season", value="season"),
+                                 app_commands.Choice(name="All time", value="all")])
+    async def leaderboard(interaction: discord.Interaction, board: app_commands.Choice[str] = None):
+        # during the season its ranking is the default: that's what the event is about
+        kind = board.value if board else ("season" if season.is_on() else "all")
+        if kind == "season" and not season.is_on():
+            await interaction.response.send_message(
+                "❄️ The winter season runs Dec 14 to Jan 7." if season.days_left() > 0 else
+                "❄️ The winter season is over. Its winners have their badges: `/badges`", ephemeral=True)
+            return
+        make = season_board if kind == "season" else all_time_board
+        ranking = make(interaction.user.id)
+        if not ranking.rows and kind == "all":
             await interaction.response.send_message("No currency data available yet.", ephemeral=True)
             return
 
         # Downloading avatars and drawing can take longer than Discord's 3 seconds.
         await interaction.response.defer()
-        rows = await resolve_unknown_players(rows)
+        if await resolve_unknown_players(ranking.rows):
+            ranking = make(interaction.user.id)
+        if not ranking.rows:
+            await interaction.followup.send(embed=leaderboard_embed(ranking))
+            return
         try:
-            png = await draw_leaderboard(rows, interaction.user)
+            png = await draw_leaderboard(ranking, interaction.user)
         except Exception:
             logger.exception("Failed to draw the leaderboard card, sending text instead")
-            await interaction.followup.send(embed=leaderboard_embed(rows, interaction.user.id))
+            await interaction.followup.send(embed=leaderboard_embed(ranking))
             return
         await interaction.followup.send(file=discord.File(io.BytesIO(png), filename="leaderboard.gif"))
 
