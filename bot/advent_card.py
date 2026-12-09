@@ -33,11 +33,11 @@ class DoorView:
 class AdventData:
     date: str                                # "Wed, Dec 16"
     doors: list[DoorView] = field(default_factory=list)
-    need: int = 12                           # boxes needed for the New Year's door
+    need: int = 12                           # doors needed for the New Year's door
     final_coins: int = 5000
     final_badge: str = "Winter 2027"
     final_in: str = "in 16 days"
-    final_note: str | None = None            # in place of the count of boxes: "opened · happy New Year!"
+    final_note: str | None = None            # in place of the count of doors: "opened · happy New Year!"
 
 
 # ---------- what's inside a door ----------
@@ -157,7 +157,13 @@ def _final_door(piece: Image.Image, data: AdventData, opened: int, x: float, y: 
         sx, sy, r = x + rng.uniform(6, w - 6), y + rng.uniform(6, h - 24), rng.uniform(0.6, 1.6)
         d.ellipse(P(sx - r, sy - r, sx + r, sy + r), fill=(255, 255, 255, rng.randint(90, 210)))
     # a snowy roofline along the bottom
-    d.rectangle(P(x, y + h - 12, x + w, y + h), fill=(232, 238, 248, 255))
+    d.rectangle(P(x, y + h - 6, x + w, y + h), fill=(232, 238, 248, 255))
+    sx = x
+    while sx < x + w:  # drifts, not a flat band
+        r = rng.uniform(10, 22)
+        right = min(sx + 2 * r, x + w)
+        d.pieslice(P(sx, y + h - 6 - r * 0.55, right, y + h - 6 + r * 0.55), 180, 360, fill=(232, 238, 248, 255))
+        sx += r * 1.6
     _perforation(d, x, y, x + w, y + h, (200, 210, 230, 120))
     t.text(d, (x + 26, y + 34), "JAN 1  ·  THE NEW YEAR'S DOOR", 14, (242, 194, 48), bold=True)
     d.text(((x + 26) * S, (y + 70) * S), f"{data.final_coins:,} coins + {data.final_badge} badge",
@@ -165,7 +171,7 @@ def _final_door(piece: Image.Image, data: AdventData, opened: int, x: float, y: 
     have = min(opened, data.need)
     _holes(piece, x + 36, y + 98, have, data.need, 24, (170, 180, 210))
     note = data.final_note or ("it's yours on Jan 1" if opened >= data.need
-                               else f"open {data.need} boxes  ·  {opened} so far")
+                               else f"open {data.need} doors  ·  {opened} so far")
     t.text(d, (x + 36 + data.need * 24 + 6, y + 103), note, 13, (200, 206, 226))
     t.text(d, (x + w - 26, y + 36), data.final_in, 14, (160, 200, 255), bold=True, anchor="rs")
 

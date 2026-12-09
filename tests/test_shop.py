@@ -82,6 +82,26 @@ def test_skins_show_their_own_emoji_in_the_text():
     assert all(len(set(skin_emoji(skin).values())) == 6 for skin in SKINS), "every symbol looks different"
 
 
+def test_shop_case_shows_what_the_player_has(db):
+    db.set_balance(1, RICH)
+    cosmetics.buy(1, "gold_24k")
+    data = shop.case_data(1, "material", DEC)
+    states = {item.id: item.state for item in data.items}
+    assert states["gold_24k"] == "wearing" and states["black_steel"] == "owned" and states["carbon"] == "sale"
+    assert data.balance == RICH - 3000
+    from bot.shop_card import render_shop
+    assert render_shop(data)[0][:4] == b"\x89PNG"
+    effects = shop.case_data(1, "effect", DEC)
+    image, ext = render_shop(effects)
+    assert ext == "gif" and image[:6] == b"GIF89a", "the effects move on their shelf"
+
+
+def test_shop_falls_back_to_text(db, monkeypatch):
+    monkeypatch.setattr(shop, "render_shop", lambda data: 1 / 0)
+    message = asyncio.run(shop.catalog(1))
+    assert message["attachments"] == [] and "24K Gold" in message["embed"].fields[0].value
+
+
 def test_skin_preview_is_a_png():
     assert render_skin_preview("treasure").startswith(b"\x89PNG")
 
@@ -101,8 +121,8 @@ def test_shop_try_on_and_buy(bot, db):
     async def go():
         interaction = make_interaction(1, done=False)
         await bot.tree.get_command("shop").callback(interaction)
-        kwargs = interaction.response.send_message.call_args.kwargs
-        assert kwargs["ephemeral"] and "24K Gold" in kwargs["embed"].fields[0].value
+        kwargs = interaction.followup.send.call_args.kwargs
+        assert kwargs["ephemeral"] and kwargs["file"].filename == "shop.png"
 
         pick = make_interaction(1, done=False)
         pick.data = {"values": ["gold_24k"]}
@@ -110,12 +130,12 @@ def test_shop_try_on_and_buy(bot, db):
         shown_now = pick.edit_original_response.call_args.kwargs
         assert shown_now["attachments"][0].filename == "tryon.png"
         view = shown_now["view"]
-        assert [b.label for b in view.children[1:]] == ["Buy · 3,000", "All items"]
+        assert [b.label for b in view.children[1:]] == ["Buy · 3,000", "Back to materials"]
 
         press = make_interaction(1, done=False)
         await view.buy(press)
         after = press.response.edit_message.call_args.kwargs["view"]
-        assert [b.label for b in after.children[1:]] == ["All items"], "worn: nothing left to press"
+        assert [b.label for b in after.children[1:]] == ["Back to materials"], "worn: nothing left to press"
         assert "yours" in press.followup.send.call_args.args[0]
     asyncio.run(go())
     assert cosmetics.worn(1)["material"] == "gold_24k"
@@ -134,8 +154,25 @@ def test_shop_effect_try_on_is_a_gif_and_can_be_taken_off(bot, db):
         view = kwargs["view"]
         assert view.children[1].label == "Wear"
         await view.wear(make_interaction(1, done=False))
-        view = shop.ShopView(bot, 1, view.item, "tryon.gif")
+        view = shop.ShopView(bot, 1, item=view.item, picture="tryon.gif")
         assert view.children[1].label == "Take off"
         await view.take_off(make_interaction(1, done=False))
     asyncio.run(go())
     assert cosmetics.worn(1)["effect"] is None
+
+
+def test_shop_cases_switch_by_kind(bot, db):
+    view = shop.ShopView(bot, 1)
+    assert [b.label for b in view.children[1:]] == ["Materials", "Effects", "Slot skins"]
+    assert view.children[1].disabled and not view.children[2].disabled
+    assert {o.value for o in view.children[0].options} <= {i.id for i in cosmetics.CATALOG.values()
+                                                          if i.kind == "material"}
+
+    async def go():
+        press = make_interaction(1, done=False)
+        await view.children[3].callback(press)
+        return press.edit_original_response.call_args.kwargs
+    kwargs = asyncio.run(go())
+    assert kwargs["attachments"][0].filename == "shop.png" and kwargs["embed"] is None
+    skins = {o.value for o in kwargs["view"].children[0].options}
+    assert {"classic", "lucky_neon", "treasure"} <= skins <= {"classic", "winter", "lucky_neon", "treasure"}
