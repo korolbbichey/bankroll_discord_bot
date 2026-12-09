@@ -39,9 +39,9 @@ BADGE_ICONS = {
     "natural": "1f0cf", "double_win": "270c", "coin_10": "1fa99", "bullseye": "1f3af", "zero": "1f7e2",
     "duelist": "2694", "duel_5": "1f947", "streak_3": "1f331", "week_streak": "1f525", "month_streak": "26a1",
     "generous": "1f91d", "max_bet": "1f4b8", "rich": "1f911", "podium": "1f3c6", "tycoon": "1f4bc",
-    "fresh_start": "1f393", "golden_ticket": "1f31f",
+    "fresh_start": "1f393", "golden_ticket": "1f31f", "advent_2026": "1f381", "winter_2027": "1f386",
 }
-BADGES_PER_ROW = 13
+BADGES_PER_ROW = -(-len(BADGE_ICONS) // 2)  # always two rows
 RARITY_METALS = {  # (light, dark) of the medal's rim
     "common": ((236, 168, 110), (128, 72, 34)),     # bronze
     "rare": ((244, 246, 252), (126, 134, 152)),     # silver
@@ -347,7 +347,7 @@ def render_profile_card(data: CardData, avatar_bytes: bytes | None = None) -> by
         x = MARGIN + index * (tile_width + gap) + tile_width / 2 - 14
         card.alpha_composite(_icon(code, 28), (int(x * s), (tile_top + 12) * s))
 
-    medal_size, row_height = 62, 80
+    medal_size, row_height = min(62, int((WIDTH - 2 * MARGIN) / BADGES_PER_ROW) - 6), 80
     medal_gap = (WIDTH - 2 * MARGIN - medal_size * BADGES_PER_ROW) / (BADGES_PER_ROW - 1)
     for index, badge_id in enumerate(BADGE_ICONS):
         row, column = divmod(index, BADGES_PER_ROW)

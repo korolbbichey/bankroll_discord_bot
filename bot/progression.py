@@ -110,6 +110,8 @@ BADGES = [
     Badge("fresh_start", "🎓", "Fresh Start", "Finish the starter quests, or have 10+ games from before them"),
     Badge("golden_ticket", "🌟", "Golden Ticket", f"Finish a Golden Quest: on 1 day in {round(1 / GOLDEN_QUEST_CHANCE)}, "
           "/quests shows a fourth one"),
+    Badge("advent_2026", "🎁", "Advent 2026", "Open the Dec 31 door of the winter calendar: /advent"),
+    Badge("winter_2027", "🎆", "Winter 2027", "Open 12 doors of the winter calendar, then the New Year's door"),
 ]
 BADGES_BY_ID = {badge.id: badge for badge in BADGES}
 

@@ -363,6 +363,26 @@ def test_holders_are_told_about_the_difference_once(db):
     assert second.await_count == 0 and other.await_count == 0
 
 
+def test_review_is_asked_once_at_level_10(db):
+    with db.get_connection() as conn:
+        conn.execute("INSERT INTO players (user_id, xp) VALUES (1, ?), (2, ?)",
+                     (progression.xp_for_level(10), progression.xp_for_level(10) - 1))
+
+    async def go():
+        client = main.BankRollBot()
+        sends = []
+        for user_id in (1, 1, 2, 3):  # 2 is a point short of level 10, 3 never played
+            interaction = make_interaction(user_id)
+            await client.maybe_ask_review(interaction)
+            sends.append(interaction.followup.send)
+        return sends
+    first, second, short, new = asyncio.run(go())
+    assert "top.gg" in first.call_args.args[0] and first.call_args.kwargs["ephemeral"] is True
+    button = first.call_args.kwargs["view"].children[0]
+    assert button.url.endswith("#reviews")
+    assert second.await_count == 0 and short.await_count == 0 and new.await_count == 0
+
+
 def test_three_day_streak_badge(db):
     progress = progression.record_badges(1, ["streak_3"])
     assert [b.id for b in progress.new_badges] == ["streak_3"]

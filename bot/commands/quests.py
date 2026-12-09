@@ -10,7 +10,8 @@ from datetime import datetime, timezone
 
 import discord
 
-from .. import quests
+from .. import advent, quests
+from .advent import send_calendar
 from ..config import QUEST_BONUS, QUEST_MIN_BET, WINTER_EVENT, badge_coins
 from ..database import claim_quest_notice
 from ..quest_card import BoardData, QuestView, StarterData, progress_text, render_board, render_starter
@@ -128,15 +129,37 @@ async def send_board(interaction: discord.Interaction, edit: bool = False):
 
 
 class OpenBoardView(discord.ui.View):
-    """Under the quests shown after the first command of the day: the picture, with the Replace buttons."""
+    """
+    Under the quests shown after the first command of the day: the picture, with the Replace buttons, and the
+    winter calendar when a door is waiting.
+    """
 
-    def __init__(self):
+    def __init__(self, board: bool = True, calendar: bool = False):
         super().__init__(timeout=600)
+        if not board:
+            self.remove_item(self.open_board)
+        if calendar:
+            button = discord.ui.Button(label="Open the calendar", emoji="🎁", style=discord.ButtonStyle.success)
+            button.callback = self.open_calendar
+            self.add_item(button)
 
     @discord.ui.button(label="Open the board", emoji="📋", style=discord.ButtonStyle.secondary)
     async def open_board(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer(ephemeral=True, thinking=True)
         await send_board(interaction)
+
+    async def open_calendar(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await send_calendar(interaction)
+
+
+def advent_line(user_id) -> str | None:
+    """A line about a waiting door of the winter calendar, or None."""
+    if not advent.can_open(user_id):
+        return None
+    if advent.phase() == "new_year":
+        return "🎆 **Your New Year's door is open:** `/advent`"
+    return "🎁 **Today's door of the winter calendar is waiting:** `/advent`"
 
 
 async def maybe_show_quests(interaction: discord.Interaction):
@@ -152,9 +175,12 @@ async def maybe_show_quests(interaction: discord.Interaction):
         if not claim_quest_notice(user_id, quests.today()):
             return
         data = board_data(user_id)
-        if isinstance(data, BoardData) and data.quests and all(quest.done for quest in data.quests):
+        board = not (isinstance(data, BoardData) and data.quests and all(quest.done for quest in data.quests))
+        door = None if interaction.command and interaction.command.name == "advent" else advent_line(user_id)
+        if not board and not door:
             return
-        await interaction.followup.send(notice_text(data), view=OpenBoardView(), ephemeral=True)
+        text = "\n\n".join(filter(None, [notice_text(data) if board else None, door]))
+        await interaction.followup.send(text, view=OpenBoardView(board, door is not None), ephemeral=True)
     except Exception:
         logger.exception("Failed to show the day's quests")
 

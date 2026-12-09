@@ -52,6 +52,7 @@ MAX_TRANSFER = 1_000_000
 # Progression: XP per finished game (any game) and bonus XP for a win.
 XP_PER_GAME = 10
 XP_PER_WIN = 5
+REVIEW_ASK_LEVEL = 10  # players reaching it are asked once, with no reward, for a top.gg review (~350 games)
 # Level-up rewards pay at most this many coins a day (UTC); XP and levels keep growing after that.
 # Without it, autoplay at the minimum bet earns more in level rewards than it loses.
 DAILY_LEVEL_REWARD_LIMIT = 1000
@@ -69,11 +70,13 @@ BADGE_RARITY = {
     "diamond_line": "legendary", "podium": "legendary", "veteran": "legendary", "month_streak": "legendary",
     "full_house": "legendary", "tycoon": "legendary",
     "fresh_start": "common", "golden_ticket": "legendary",
+    "advent_2026": "epic", "winter_2027": "legendary",
 }
 BADGE_REWARDS = {"common": 50, "rare": 150, "epic": 500, "legendary": 1500}
 # Badges that pay more or less than their rarity: Full House is ~1 in 36,000 spins. Fresh Start is the reward for
 # the starter quests; Golden Ticket comes on top of a Golden Quest's 3,000.
-BADGE_REWARD_OVERRIDES = {"full_house": 10_000, "fresh_start": 100, "golden_ticket": 500}
+# Winter 2027 comes with the advent's 5,000 coins, so the badge itself pays a little.
+BADGE_REWARD_OVERRIDES = {"full_house": 10_000, "fresh_start": 100, "golden_ticket": 500, "winter_2027": 500}
 
 
 def badge_coins(badge_id: str) -> int:
@@ -125,6 +128,14 @@ INSURED_GAMES = 10
 INSURANCE_MAX = 25
 # The New Year look of /quests (snow, lights, gift tags). On for the winter event.
 WINTER_EVENT = os.getenv("WINTER_EVENT", "0") == "1"
+
+# /advent (bot/advent.py): one door a day from ADVENT_FIRST to ADVENT_LAST (UTC), a missed day is gone. Players who
+# opened ADVENT_NEED doors open the New Year's door from Jan 1 until ADVENT_CLAIM_UNTIL.
+ADVENT_FIRST, ADVENT_LAST = "2026-12-14", "2026-12-31"
+ADVENT_CLAIM_UNTIL = "2027-01-07"
+ADVENT_NEED = 12
+ADVENT_FINAL_COINS = 5000
+ADVENT_GOLDEN_FALLBACK = 300   # a Golden Quest door when the player can't get one today (starter quests, or one fell)
 
 # /vote: coins for a vote on top.gg (once every 12 hours). Top.gg counts weekend votes double, and so do we.
 VOTE_REWARD = 500

@@ -224,6 +224,24 @@ def init_db():
         # notice_day: the day the quests were last shown after the player's first command of a day
         if "notice_day" not in [row[1] for row in cursor.execute("PRAGMA table_info(quest_players)")]:
             cursor.execute("ALTER TABLE quest_players ADD COLUMN notice_day TEXT")
+        # /advent: the doors each player opened (day = YYYY-MM-DD), and who opened the New Year's door.
+        cursor.execute('''CREATE TABLE IF NOT EXISTS advent_doors (
+            user_id INTEGER NOT NULL,
+            day TEXT NOT NULL,
+            PRIMARY KEY (user_id, day)
+        )''')
+        cursor.execute('''CREATE TABLE IF NOT EXISTS advent_final (
+            user_id INTEGER PRIMARY KEY,
+            at TEXT NOT NULL
+        )''')
+        # Looks for the /profile card a player owns (from /shop or the advent), and where each came from.
+        cursor.execute('''CREATE TABLE IF NOT EXISTS cosmetics (
+            user_id INTEGER NOT NULL,
+            item TEXT NOT NULL,
+            source TEXT NOT NULL,
+            at TEXT NOT NULL,
+            PRIMARY KEY (user_id, item)
+        )''')
         # Challengers' bets held while a duel waits for an answer, so they can be refunded after a restart.
         cursor.execute('''CREATE TABLE IF NOT EXISTS pending_duels (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -262,6 +280,8 @@ def init_db():
             PRIMARY KEY (user_id, badge)
         )''')
         player_columns = [row[1] for row in cursor.execute("PRAGMA table_info(players)")]
+        if "review_asked" not in player_columns:  # 1 once the player was asked for a top.gg review
+            cursor.execute("ALTER TABLE players ADD COLUMN review_asked INTEGER DEFAULT 0")
         if "veteran" not in player_columns:
             cursor.execute("ALTER TABLE players ADD COLUMN veteran INTEGER DEFAULT 0")
             # Veterans either haven't played since (first_played is still empty), or their old stats hold more
@@ -986,6 +1006,14 @@ def take_topup_notice(user_id) -> int | None:
         return cursor.execute("SELECT coins FROM badge_topup WHERE user_id = ?", (user_id,)).fetchone()[0]
 
 
+def claim_review_ask(user_id, min_xp: int) -> bool:
+    """True once per player, the first time they have min_xp or more: then they are asked for a review."""
+    with get_connection() as conn:
+        cursor = conn.execute("UPDATE players SET review_asked = 1 "
+                              "WHERE user_id = ? AND review_asked = 0 AND xp >= ?", (user_id, min_xp))
+        return cursor.rowcount == 1
+
+
 def save_feedback(user_id, user_name: str, kind: str, place: str, message: str, cooldown: int,
                   now: datetime | None = None) -> int | None:
     """
@@ -1288,6 +1316,43 @@ def claim_quest_notice(user_id, day: str) -> bool:
         cursor = conn.execute("UPDATE quest_players SET notice_day = ? WHERE user_id = ? "
                               "AND (notice_day IS NULL OR notice_day != ?)", (day, user_id, day))
         return cursor.rowcount == 1
+
+
+def open_advent_door(user_id, day: str) -> bool:
+    """Mark the day's door open. False if it was open already, so a door never pays twice."""
+    with get_connection() as conn:
+        return conn.execute("INSERT OR IGNORE INTO advent_doors (user_id, day) VALUES (?, ?)",
+                            (user_id, day)).rowcount == 1
+
+
+def get_advent_doors(user_id) -> set[str]:
+    with get_connection() as conn:
+        return {day for day, in conn.execute("SELECT day FROM advent_doors WHERE user_id = ?", (user_id,))}
+
+
+def claim_advent_final(user_id) -> bool:
+    """The New Year's door, once per player."""
+    with get_connection() as conn:
+        return conn.execute("INSERT OR IGNORE INTO advent_final (user_id, at) VALUES (?, ?)",
+                            (user_id, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))).rowcount == 1
+
+
+def has_advent_final(user_id) -> bool:
+    with get_connection() as conn:
+        return conn.execute("SELECT 1 FROM advent_final WHERE user_id = ?", (user_id,)).fetchone() is not None
+
+
+def grant_cosmetic(user_id, item: str, source: str) -> bool:
+    """Give a look for the profile card. False if the player has it already."""
+    with get_connection() as conn:
+        return conn.execute("INSERT OR IGNORE INTO cosmetics (user_id, item, source, at) VALUES (?, ?, ?, ?)",
+                            (user_id, item, source, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))
+                            ).rowcount == 1
+
+
+def get_cosmetics(user_id) -> set[str]:
+    with get_connection() as conn:
+        return {item for item, in conn.execute("SELECT item FROM cosmetics WHERE user_id = ?", (user_id,))}
 
 
 def get_quest_day(user_id, day: str) -> dict[str, tuple[str, int, bool, str]]:

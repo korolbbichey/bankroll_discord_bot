@@ -82,6 +82,13 @@ def vote_url(client) -> str:
     return f"https://top.gg/bot/{client.application_id}/vote"
 
 
+def review_button(client) -> discord.ui.View:
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="Write a review", emoji="⭐",
+                                    url=f"https://top.gg/bot/{client.application_id}#reviews"))
+    return view
+
+
 def vote_button(client) -> discord.ui.View:
     view = discord.ui.View()
     view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="Vote on top.gg", emoji="🗳️",

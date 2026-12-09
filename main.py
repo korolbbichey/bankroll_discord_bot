@@ -15,14 +15,15 @@ from discord.ext import commands
 from dotenv import load_dotenv
 
 # Import bot modules
-from bot.config import DB_FILE, ADMIN_GUILD_ID, BOT_STATUS, ANNOUNCEMENT_ID
+from bot.config import DB_FILE, ADMIN_GUILD_ID, BOT_STATUS, ANNOUNCEMENT_ID, REVIEW_ASK_LEVEL
 from bot.database import (
     init_db, mark_announcement_shown, refund_pending_duels, refund_open_crypto_bets, save_username, take_backpay_notice,
-    get_changelog_seen, mark_changelog_seen, take_xp_comeback_notice, take_topup_notice,
+    get_changelog_seen, mark_changelog_seen, take_xp_comeback_notice, take_topup_notice, claim_review_ask,
 )
 from bot import changelog
+from bot.progression import xp_for_level
 from bot.utils import display_name, avatar_hash, InvalidBet
-from bot.commands import economy, admin, general, work, feedback, vote, quests
+from bot.commands import economy, admin, general, work, feedback, vote, quests, advent
 from bot.games import slots, blackjack, coinflip, duel, roulette, crypto, portfolio
 from bot import backup, crypto_feed, stock_feed
 
@@ -75,6 +76,7 @@ class BankRollBot(commands.Bot):
         feedback.setup(self)
         vote.setup(self)
         quests.setup(self)
+        advent.setup(self)
 
         slots.setup(self)
         blackjack.setup(self)
@@ -109,6 +111,7 @@ class BankRollBot(commands.Bot):
         await self.maybe_tell_topup(interaction)
         await self.maybe_tell_changes(interaction)
         await quests.maybe_show_quests(interaction)
+        await self.maybe_ask_review(interaction)
 
     def remember_name(self, user: discord.abc.User):
         """Keep the player's name and avatar hash in the database for the leaderboard (DB write only when they change)."""
@@ -192,6 +195,21 @@ class BankRollBot(commands.Bot):
                 await interaction.followup.send(changelog.notice_text(entries), ephemeral=True)
         except Exception:
             logger.exception("Failed to tell about the changes")
+
+    async def maybe_ask_review(self, interaction: discord.Interaction):
+        """
+        Ask a player, privately and once, for a top.gg review when they reach REVIEW_ASK_LEVEL. There is no reward:
+        top.gg can't tell the bot about reviews, and paid reviews would be "good bot" spam.
+        """
+        if not interaction.response.is_done():
+            return
+        try:
+            if claim_review_ask(interaction.user.id, xp_for_level(REVIEW_ASK_LEVEL)):
+                await interaction.followup.send(
+                    f"⭐ Level {REVIEW_ASK_LEVEL} and still playing, thank you! If you enjoy Bankroll, a few words "
+                    "about it on top.gg help other players find it.", view=vote.review_button(self), ephemeral=True)
+        except Exception:
+            logger.exception("Failed to ask for a review")
 
     async def on_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         if isinstance(error, InvalidBet):

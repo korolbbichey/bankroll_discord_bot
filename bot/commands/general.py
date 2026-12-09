@@ -54,6 +54,7 @@ def build_help_embed() -> discord.Embed:
         "`/work` — a quick casino job for coins, once an hour\n"
         f"`/quests` — three quests a day for 💰 {fmt(QUEST_REWARDS['easy'])}–{fmt(QUEST_REWARDS['hard'])}, "
         f"+{fmt(QUEST_BONUS)} for all three (bets of {fmt(QUEST_MIN_BET)}+ count)\n"
+        "`/advent` — the winter calendar: a door a day, Dec 14 to 31, and a New Year's prize\n"
         f"`/vote` — vote for the bot on top.gg for 💰 {fmt(VOTE_REWARD)}, every 12 hours\n"
         f"`/bailout` — out of coins? Get 💰 {fmt(BAILOUT_AMOUNT)}, once a day\n"
         "`/pay <user> <amount>` — send coins to a friend\n"
