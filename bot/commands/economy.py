@@ -11,7 +11,8 @@ import discord
 from discord import app_commands
 
 from ..config import (
-    BADGE_RARITY, BAILOUT_AMOUNT, COIN_EVENT_MIN, MAX_TRANSFER, MIN_BET, QUICK_PLAY_BET, STARTING_BALANCE, badge_coins,
+    BADGE_RARITY, BAILOUT_AMOUNT, COIN_EVENT_MIN, MAX_TRANSFER, MIN_BET, QUICK_PLAY_BET, STARTING_BALANCE, WINTER_EVENT,
+    badge_coins,
 )
 from ..games.blackjack import start_blackjack
 from ..games.coinflip import start_coinflip
@@ -23,7 +24,7 @@ from ..database import (
     get_pay_stats, crypto_value,
 )
 from .. import markets
-from ..leaderboard_card import LeaderboardEntry, render_leaderboard_card
+from ..chip_leaderboard import LeaderboardEntry, render_chip_leaderboard
 from ..profile_card import CardData, render_profile_card
 from ..utils import fmt, display_name, avatar_hash, DRAW_SLOTS
 from ..progression import (
@@ -285,7 +286,8 @@ def setup(client):
                                             level_for_xp(viewer_row[4]), viewer_avatar, True)
 
         async with DRAW_SLOTS:
-            return await asyncio.to_thread(render_leaderboard_card, entries, get_player_count(), viewer_entry)
+            return await asyncio.to_thread(render_chip_leaderboard, entries, get_player_count(), viewer_entry,
+                                           WINTER_EVENT)
 
     @client.tree.command(name="leaderboard", description="Show the top users with the most virtual currency")
     async def leaderboard(interaction: discord.Interaction):
@@ -304,7 +306,7 @@ def setup(client):
             logger.exception("Failed to draw the leaderboard card, sending text instead")
             await interaction.followup.send(embed=leaderboard_embed(rows, interaction.user.id))
             return
-        await interaction.followup.send(file=discord.File(io.BytesIO(png), filename="leaderboard.png"))
+        await interaction.followup.send(file=discord.File(io.BytesIO(png), filename="leaderboard.gif"))
 
     def profile_embed(target, profile_data) -> discord.Embed:
         """The text version of the profile, used when the image card can't be drawn."""

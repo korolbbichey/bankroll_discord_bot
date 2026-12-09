@@ -123,10 +123,10 @@ def capture_card(monkeypatch):
     """Replace drawing with a recorder of what would be drawn."""
     captured = {}
 
-    def fake_render(entries, total_players, viewer):
-        captured.update(entries=entries, total_players=total_players, viewer=viewer)
-        return b"png"
-    monkeypatch.setattr(main.economy, "render_leaderboard_card", fake_render)
+    def fake_render(entries, total_players, viewer, winter):
+        captured.update(entries=entries, total_players=total_players, viewer=viewer, winter=winter)
+        return b"gif"
+    monkeypatch.setattr(main.economy, "render_chip_leaderboard", fake_render)
     return captured
 
 
@@ -134,8 +134,8 @@ def test_leaderboard_sends_an_image_card(bot, db):
     db.set_balance(1, 900)
     db.save_username(1, "Alice", "")
     sent = run_leaderboard(bot, make_interaction(1, done=False))
-    assert sent["file"].filename == "leaderboard.png"
-    assert sent["file"].fp.read(8) == b"\x89PNG\r\n\x1a\n"
+    assert sent["file"].filename == "leaderboard.gif"
+    assert sent["file"].fp.read(6) == b"GIF89a"
 
 
 def test_leaderboard_uses_stored_data_without_user_api_calls(bot, db, monkeypatch):
@@ -212,7 +212,7 @@ def test_leaderboard_falls_back_to_text(bot, db, monkeypatch):
 
     def broken(*args):
         raise OSError("no font")
-    monkeypatch.setattr(main.economy, "render_leaderboard_card", broken)
+    monkeypatch.setattr(main.economy, "render_chip_leaderboard", broken)
 
     embed = run_leaderboard(bot, make_interaction(2, done=False))["embed"]
     assert embed.description.splitlines() == ["🥇 **Alice** — 1,234,567 coins", "🥈 **Bob\\_\\*** — 500 coins"]
@@ -220,11 +220,20 @@ def test_leaderboard_falls_back_to_text(bot, db, monkeypatch):
 
 
 def test_leaderboard_card_draws_any_number_of_players():
-    from bot.leaderboard_card import LeaderboardEntry, render_leaderboard_card
-    for count in (1, 2, 3, 4, 10):
-        entries = [LeaderboardEntry(i, "小熊维尼" if i == 1 else "A" * 80, 10 ** 12, 999) for i in range(1, count + 1)]
-        png = render_leaderboard_card(entries, count, LeaderboardEntry(99, "Me", 1, 1, is_viewer=True))
-        assert png.startswith(b"\x89PNG")
+    from bot.chip_leaderboard import LeaderboardEntry, render_chip_leaderboard
+    for count, winter in ((1, False), (2, True), (3, False), (4, True), (10, False)):
+        entries = [LeaderboardEntry(i, "小熊维尼" if i == 1 else "A" * 80, 10 ** 12 // i, 999)
+                   for i in range(1, count + 1)]
+        gif = render_chip_leaderboard(entries, count, LeaderboardEntry(99, "Me", 1, 1, is_viewer=True), winter)
+        assert gif.startswith(b"GIF89a")
+
+
+def test_tower_heights():
+    from bot.chip_leaderboard import TOWER_MAX, TOWER_MIN, tower_heights
+    assert tower_heights([100, 50, 20]) == [TOWER_MAX, TOWER_MAX // 2, TOWER_MAX // 5], "linear while #3 >= 10%"
+    skewed = tower_heights([400_000, 20_000, 10_000])
+    assert skewed[0] == TOWER_MAX and skewed[2] == round(TOWER_MAX * 0.025 ** 0.5), "a square root past that"
+    assert tower_heights([0, -5, 0]) == [TOWER_MIN] * 3
 
 
 def text_profile(bot, monkeypatch, interaction):
