@@ -25,7 +25,7 @@ COLS = 6
 class DoorView:
     day: int             # the day of December, 14-31
     state: str           # opened, missed, today or locked
-    kind: str = "coins"  # what's inside: coins, frame, background, golden or badge
+    kind: str = "coins"  # what's inside: coins, material, effect, golden or badge
     label: str = ""      # "+300", "Frost frame"
 
 
@@ -51,20 +51,16 @@ def _prize(d, kind: str, cx: float, cy: float):
             d.ellipse(P(cx - 20, y - 9, cx + 20, y + 5), fill=(232, 186, 70, 255), outline=(170, 124, 36, 255),
                       width=S)
         d.ellipse(P(cx - 12, cy - 21, cx + 12, cy - 13), outline=(255, 232, 150, 255), width=S)
-    elif kind == "frame":
-        d.ellipse(P(cx - 20, cy - 20, cx + 20, cy + 20), outline=(150, 200, 240, 255), width=5 * S)
-        d.ellipse(P(cx - 13, cy - 13, cx + 13, cy + 13), fill=(70, 70, 110, 255))
-        for i in range(8):
-            ux, uy = _unit(i / 8)
-            px, py = cx + 25 * ux, cy + 25 * uy
-            d.line(P(px - 3, py, px + 3, py), fill=(230, 244, 255, 255), width=S)
-            d.line(P(px, py - 3, px, py + 3), fill=(230, 244, 255, 255), width=S)
-    elif kind == "background":
-        d.rounded_rectangle(P(cx - 26, cy - 18, cx + 26, cy + 18), radius=3 * S, fill=(20, 32, 70, 255),
-                            outline=(200, 214, 240, 255), width=S)
-        d.rectangle(P(cx - 25, cy + 9, cx + 25, cy + 17), fill=(230, 238, 250, 255))
-        for x, y in ((-16, -8), (-4, -12), (8, -4), (18, -10), (-10, 2), (14, 4)):
-            d.ellipse(P(cx + x - 1.4, cy + y - 1.4, cx + x + 1.4, cy + y + 1.4), fill=(255, 255, 255, 255))
+    elif kind == "effect":  # a dark card with golden snow on it
+        d.rounded_rectangle(P(cx - 28, cy - 18, cx + 28, cy + 18), radius=4 * S, fill=(30, 30, 36, 255),
+                            outline=(214, 176, 96, 255), width=S)
+        for x, y in ((-18, -9), (-6, -12), (6, -3), (19, -10), (-12, 4), (14, 7), (0, 10), (-21, 11)):
+            d.ellipse(P(cx + x - 1.8, cy + y - 1.8, cx + x + 1.8, cy + y + 1.8), fill=(255, 214, 110, 255))
+    elif kind == "material":  # a small green card with its ribbon
+        d.rounded_rectangle(P(cx - 28, cy - 18, cx + 28, cy + 18), radius=4 * S, fill=(22, 76, 48, 255),
+                            outline=(214, 176, 96, 255), width=S)
+        d.polygon(P(cx - 27, cy - 2, cx - 12, cy - 17, cx - 4, cy - 17, cx - 27, cy + 6), fill=(170, 30, 40, 255))
+        d.rounded_rectangle(P(cx + 10, cy - 9, cx + 21, cy - 1), radius=2 * S, fill=(226, 188, 104, 255))
     elif kind == "golden":
         d.rectangle(P(cx - 26, cy - 15, cx + 26, cy + 15), fill=(214, 172, 70, 255), outline=(255, 232, 150, 255),
                     width=S)

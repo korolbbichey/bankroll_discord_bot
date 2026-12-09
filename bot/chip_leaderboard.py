@@ -5,12 +5,13 @@ comes last when they're outside the top 10. In winter, snow falls while the towe
 The animation plays once and stays on the last frame. Knows nothing about Discord or the database.
 """
 
-import io
 import math
 import random
 from dataclasses import dataclass
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+from . import gif
 
 from .profile_card import FONT_FILE, SCALE as S, _avatar_circle, _fit_name, _font, _runs_width, clean_name
 
@@ -41,7 +42,6 @@ CHIP_W, CHIP_T = 96, 10          # a chip's width and thickness, in final pixels
 TOWER_MAX, TOWER_MIN = 250, 40   # tower heights for #1 and the least a tower gets
 HEADER, TOWERS_H, ROW_H = 132, 500, 50
 BUILD_FRAMES, FRAME_MS, HOLD_MS = 22, 60, 60_000
-CLEAR = 255  # the see-through colour index of the GIF
 
 
 def tower_heights(values: list[int]) -> list[int]:
@@ -195,21 +195,6 @@ def _base(entries, viewer, h: int, title: str, subtitle: str, signed: bool) -> I
     return img.resize((W, h), Image.LANCZOS)
 
 
-def _palette(still: Image.Image, towers: Image.Image) -> Image.Image:
-    """
-    One palette for every frame: 125 colours for the felt and the rows (its soft light needs many greens, or it
-    shows rings) and 130 for the chips and the counters. Index 255 stays free for see-through.
-    """
-    colors = []
-    for part, count in ((still, 125), (towers, 130)):
-        quantized = part.quantize(colors=count, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-        colors += quantized.getpalette()[:count * 3]
-    palette = Image.new("P", (1, 1))
-    # the free index is a colour no pixel is near, so nothing turns see-through by being closest to it
-    palette.putpalette(colors + [255, 0, 255] * (256 - len(colors) // 3))
-    return palette
-
-
 def _frame_font(size: int) -> ImageFont.FreeTypeFont:
     """The frames are drawn at their final size, not enlarged like the still parts."""
     font = ImageFont.truetype(str(FONT_FILE), size)
@@ -274,22 +259,6 @@ def render_chip_leaderboard(entries: list[LeaderboardEntry], total_players: int,
             _snow(frame, f, flakes, snow_bottom)
         frames.append(frame.convert("RGB"))
 
-    out = io.BytesIO()
-    # one palette for all frames, taken from the finished picture: unchanged pixels stay the same colour index,
-    # so the GIF only stores what moved
-    palette = _palette(base.convert("RGB"), frames[-1].crop((0, HEADER, W, HEADER + 320)))
-    indexed = [frame.quantize(palette=palette, dither=Image.Dither.NONE) for frame in frames]
-    # every frame after the first only keeps the pixels that changed; the rest is see-through (index 255), so the
-    # frame below shows and long runs of it compress to almost nothing
-    sparse = [indexed[0]]
-    for before, now in zip(indexed, indexed[1:]):
-        indices = [Image.frombytes("L", now.size, image.tobytes()) for image in (before, now)]  # colour numbers
-        changed = ImageChops.difference(*indices).point(lambda v: 255 if v else 0)
-        frame = Image.new("P", now.size, CLEAR)
-        frame.putpalette(now.getpalette())
-        frame.paste(now, mask=changed)
-        sparse.append(frame)
-    durations = [FRAME_MS] * BUILD_FRAMES + [HOLD_MS]
-    sparse[0].save(out, format="GIF", save_all=True, append_images=sparse[1:], duration=durations, optimize=False,
-                   disposal=1, transparency=CLEAR)
-    return out.getvalue()
+    # the felt's soft light needs many greens, the chips and counters their own colours
+    shared = gif.palette([(base, 125), (frames[-1].crop((0, HEADER, W, HEADER + 320)), 130)])
+    return gif.encode(frames, [FRAME_MS] * BUILD_FRAMES + [HOLD_MS], shared, loop=False)

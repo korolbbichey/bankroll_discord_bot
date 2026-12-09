@@ -250,6 +250,13 @@ def init_db():
             coins INTEGER NOT NULL,
             notified INTEGER DEFAULT 0
         )''')
+        # What a player wears: one item per kind (material, effect, skin); item NULL takes an effect off.
+        cursor.execute('''CREATE TABLE IF NOT EXISTS cosmetics_worn (
+            user_id INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            item TEXT,
+            PRIMARY KEY (user_id, kind)
+        )''')
         # Looks for the /profile card a player owns (from /shop or the advent), and where each came from.
         cursor.execute('''CREATE TABLE IF NOT EXISTS cosmetics (
             user_id INTEGER NOT NULL,
@@ -1443,6 +1450,34 @@ def grant_cosmetic(user_id, item: str, source: str) -> bool:
         return conn.execute("INSERT OR IGNORE INTO cosmetics (user_id, item, source, at) VALUES (?, ?, ?, ?)",
                             (user_id, item, source, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))
                             ).rowcount == 1
+
+
+def buy_cosmetic(user_id, item: str, price: int) -> bool:
+    """Take the price and give the item, in one transaction. False if the player can't afford it."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        _ensure_account(cursor, user_id)
+        cursor.execute("UPDATE currency SET balance = balance - ? WHERE user_id = ? AND balance >= ?",
+                       (price, user_id, price))
+        if cursor.rowcount != 1:
+            return False
+        cursor.execute("INSERT OR IGNORE INTO cosmetics (user_id, item, source, at) VALUES (?, ?, 'shop', ?)",
+                       (user_id, item, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")))
+        if cursor.rowcount != 1:  # bought twice at once: the second time costs nothing
+            cursor.execute("UPDATE currency SET balance = balance + ? WHERE user_id = ?", (price, user_id))
+            return False
+        return True
+
+
+def wear_cosmetic(user_id, kind: str, item: str | None):
+    with get_connection() as conn:
+        conn.execute("INSERT INTO cosmetics_worn (user_id, kind, item) VALUES (?, ?, ?) "
+                     "ON CONFLICT(user_id, kind) DO UPDATE SET item = excluded.item", (user_id, kind, item))
+
+
+def get_worn(user_id) -> dict[str, str | None]:
+    with get_connection() as conn:
+        return dict(conn.execute("SELECT kind, item FROM cosmetics_worn WHERE user_id = ?", (user_id,)).fetchall())
 
 
 def get_cosmetics(user_id) -> set[str]:

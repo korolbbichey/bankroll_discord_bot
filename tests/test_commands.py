@@ -267,7 +267,7 @@ def text_profile(bot, monkeypatch, interaction):
     """Run /profile with the image card failing, which falls back to the text embed."""
     def broken(*args):
         raise OSError("no font")
-    monkeypatch.setattr(main.economy, "render_profile_card", broken)
+    monkeypatch.setattr(main.economy, "render_vip_card", broken)
 
     async def go():
         await command(bot, "profile").callback(interaction, None)
@@ -296,10 +296,10 @@ def test_profile_card_data_combines_all_games(bot, db, monkeypatch):
     db.claim_daily_reward(1)
     captured = {}
 
-    def fake_render(data, avatar):
-        captured["data"], captured["avatar"] = data, avatar
-        return b"png"
-    monkeypatch.setattr(main.economy, "render_profile_card", fake_render)
+    def fake_render(data, avatar, material, effect, since):
+        captured["data"], captured["avatar"], captured["look"] = data, avatar, (material, effect, since)
+        return b"png", "png"
+    monkeypatch.setattr(main.economy, "render_vip_card", fake_render)
 
     async def go():
         interaction = make_interaction(1, user=make_user(1, global_name="Alice"))
@@ -310,6 +310,7 @@ def test_profile_card_data_combines_all_games(bot, db, monkeypatch):
     assert captured["avatar"] == b"avatar"
     assert (data.name, data.games, data.win_rate, data.best_win, data.streak) == ("Alice", 3, "67%", 50, 1)
     assert data.balance == 2550 and data.rank == 1
+    assert captured["look"][:2] == ("black_steel", None), "the free look until the player buys one"
 
 
 def test_profile_card_works_without_an_avatar(bot, db):

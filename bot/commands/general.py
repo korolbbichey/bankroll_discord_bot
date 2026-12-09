@@ -57,6 +57,7 @@ def build_help_embed() -> discord.Embed:
         "`/advent` — the winter calendar: a door a day, Dec 14 to 31, and a New Year's prize\n"
         f"`/vote` — vote for the bot on top.gg for 💰 {fmt(VOTE_REWARD)}, every 12 hours\n"
         f"`/bailout` — out of coins? Get 💰 {fmt(BAILOUT_AMOUNT)}, once a day\n"
+        "`/shop` — new looks for your profile card and slot machine\n"
         "`/pay <user> <amount>` — send coins to a friend\n"
         "`/paystats [user]` — who sent coins to whom, and who owes whom\n"
         "`/leaderboard` — richest players and your position\n"

@@ -24,7 +24,7 @@ from bot.database import (
 from bot import changelog
 from bot.progression import xp_for_level
 from bot.utils import display_name, avatar_hash, InvalidBet
-from bot.commands import economy, admin, general, work, feedback, vote, quests, advent
+from bot.commands import economy, admin, general, work, feedback, vote, quests, advent, shop
 from bot.games import slots, blackjack, coinflip, duel, roulette, crypto, portfolio
 from bot import backup, crypto_feed, season, stock_feed
 
@@ -78,6 +78,7 @@ class BankRollBot(commands.Bot):
         vote.setup(self)
         quests.setup(self)
         advent.setup(self)
+        shop.setup(self)
 
         slots.setup(self)
         blackjack.setup(self)

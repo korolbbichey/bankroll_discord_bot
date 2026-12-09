@@ -26,7 +26,9 @@ from ..database import (
 )
 from .. import markets, season
 from ..chip_leaderboard import LeaderboardEntry, render_chip_leaderboard
-from ..profile_card import CardData, render_profile_card
+from .. import cosmetics
+from ..profile_card import CardData
+from ..vip_card import render_vip_card
 from ..utils import fmt, display_name, avatar_hash, DRAW_SLOTS
 from ..progression import (
     BADGES, BADGES_BY_ID, level_for_xp, level_progress, progress_bar, title_for_level, record_badges, send_notice,
@@ -440,6 +442,23 @@ def setup(client):
         except (discord.DiscordException, ValueError):
             return None
 
+    def member_since(user_id) -> str | None:
+        first_played = get_player_progress(user_id)[1]
+        return datetime.strptime(first_played, "%Y-%m-%d").strftime("%m/%y") if first_played else None
+
+    async def draw_profile(target, profile_data, material: str | None = None,
+                           effect: str | None = "worn") -> tuple[bytes, str]:
+        """The player's VIP card in what they wear, or in the given material and effect (a /shop try-on)."""
+        wearing = cosmetics.worn(target.id)
+        data = profile_card_data(target, profile_data)
+        avatar = await read_avatar(target)
+        async with DRAW_SLOTS:
+            return await asyncio.to_thread(
+                render_vip_card, data, avatar, material or wearing["material"],
+                wearing["effect"] if effect == "worn" else effect, member_since(target.id))
+
+    client.draw_profile = draw_profile  # /shop draws try-ons with it
+
     @client.tree.command(name="profile", description="View a player's level, badges and stats")
     @app_commands.describe(user="The user to view (leave empty for yourself)")
     async def profile(interaction: discord.Interaction, user: discord.User = None):
@@ -456,17 +475,14 @@ def setup(client):
         # Downloading the avatar and drawing can take longer than Discord's 3 seconds.
         await interaction.response.defer()
         try:
-            data = profile_card_data(target, profile_data)
-            avatar = await read_avatar(target)
-            async with DRAW_SLOTS:
-                png = await asyncio.to_thread(render_profile_card, data, avatar)
+            image, ext = await draw_profile(target, profile_data)
         except Exception:
             logger.exception("Failed to draw the profile card, sending text instead")
             await interaction.followup.send(embed=profile_embed(target, profile_data))
             return
         await interaction.followup.send(
-            "Badge details: `/badges`",
-            file=discord.File(io.BytesIO(png), filename="profile.png"),
+            "Badge details: `/badges` · New looks for your card: `/shop`",
+            file=discord.File(io.BytesIO(image), filename=f"profile.{ext}"),
         )
 
     @client.tree.command(name="badges", description="See every badge and how to earn it")

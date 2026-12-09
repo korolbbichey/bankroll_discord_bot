@@ -76,7 +76,7 @@ def test_a_golden_door_gives_coins_when_there_cant_be_a_golden_quest(db, monkeyp
 def test_a_look_door_gives_the_look_and_the_last_door_a_badge(db):
     advent.open_today(1, DEC[21])
     advent.open_today(1, DEC[24])
-    assert db.get_cosmetics(1) == {"frame_snowflake", "bg_christmas_eve"}
+    assert db.get_cosmetics(1) == {"christmas_eve", "golden_snow"}
     assert advent.open_today(1, DEC[31]).badges == ["advent_2026"]
 
 

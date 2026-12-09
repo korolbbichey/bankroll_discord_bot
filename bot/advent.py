@@ -19,7 +19,7 @@ from .database import (add_quest_day, claim_advent_final, credit, get_advent_doo
 
 @dataclass(frozen=True)
 class Door:
-    kind: str          # coins, golden, frame, background or badge
+    kind: str          # coins, golden, material, effect (for the /profile card) or badge
     coins: int = 0
     item: str = ""     # a cosmetic's id, or the badge's id
     label: str = ""    # what the open door shows
@@ -34,9 +34,9 @@ DOORS = {
     14: _coins(150), 15: _coins(150), 16: _coins(200), 17: _coins(200),
     18: Door("golden", label="Golden Quest"),
     19: _coins(250), 20: _coins(250),
-    21: Door("frame", item="frame_snowflake", label="Snowflake frame"),
+    21: Door("material", item="christmas_eve", label="Christmas Eve"),
     22: _coins(300), 23: _coins(300),
-    24: Door("background", item="bg_christmas_eve", label="Christmas Eve"),
+    24: Door("effect", item="golden_snow", label="Golden Snow"),
     25: _coins(500), 26: _coins(350), 27: _coins(400),
     28: Door("golden", label="Golden Quest"),
     29: _coins(450), 30: _coins(500),
@@ -135,10 +135,11 @@ def open_today(user_id, now: datetime | None = None) -> Opened | str:
         opened.lines.append(f"🎁 **Door {today.day}:** **+{door.coins:,}** coins")
     elif door.kind == "golden":
         _golden(user_id, today.isoformat(), opened)
-    elif door.kind in ("frame", "background"):
+    elif door.kind in ("material", "effect"):
         grant_cosmetic(user_id, door.item, "advent")
-        opened.lines.append(f"🎁 **Door {today.day}:** the **{door.label}** {door.kind} for your `/profile`. "
-                            "The shop never sells it")
+        what = "card" if door.kind == "material" else "card effect"
+        opened.lines.append(f"🎁 **Door {today.day}:** the **{door.label}** {what} for your `/profile`. "
+                            "The shop never sells it: put it on in `/shop`")
     elif door.kind == "badge":
         opened.badges.append(door.item)
         opened.lines.append(f"🎁 **Door {today.day}:** the 🎁 **{door.label}**")

@@ -4,11 +4,15 @@ Knows nothing about Discord or the database.
 
 The reels spin and stop one by one, then the winning cells light up and the result is shown,
 so the outcome is part of the animation. The GIF plays once.
+
+A skin (bought in /shop) changes the machine's colours and the pictures on the reels. The game is the same:
+each picture stands for one of SLOT_SYMBOLS, and skin_emoji() gives the matching emoji for the result text.
 """
 
 import io
 import math
 import random
+from dataclasses import dataclass
 from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
@@ -52,6 +56,44 @@ WIN_CELL = (255, 214, 90)
 
 SYMBOL_ICONS = {"\U0001f34b": "1f34b", "\U0001f352": "1f352", "\U0001f349": "1f349",
                 "\U0001f514": "1f514", "⭐": "2b50", "\U0001f48e": "1f48e"}
+
+
+@dataclass(frozen=True)
+class Skin:
+    pictures: tuple  # Twemoji code for each of SLOT_SYMBOLS, cheapest first
+    cabinet: tuple = (CABINET_TOP, CABINET_BOTTOM)
+    metal: tuple = (GOLD_LIGHT, GOLD_DARK)  # the frame and plates
+    sign: tuple = GOLD_LIGHT
+    plate: tuple = PLATE
+    reel: tuple = REEL_BG
+    win_cell: tuple = WIN_CELL
+    bulbs: tuple = (BULB_ON,)  # lit bulbs take these colours in turn
+    bulb_off: tuple = BULB_OFF
+    garland: bool = False  # winter: lights along the top and snow on the cabinet
+
+
+SKINS = {
+    "classic": Skin(tuple(SYMBOL_ICONS[symbol] for symbol in SLOT_SYMBOLS)),
+    "lucky_neon": Skin(("1f3b2", "1f3b1", "1f340", "1f3b0", "1f451", "1f48e"),
+                       cabinet=((22, 22, 58), (8, 8, 26)), metal=((140, 236, 255), (24, 104, 190)),
+                       sign=(150, 238, 255), plate=(10, 10, 30), reel=(30, 30, 56), win_cell=(255, 64, 190),
+                       bulbs=((255, 90, 200), (120, 230, 255)), bulb_off=(52, 40, 90)),
+    "treasure": Skin(("1f3fa", "1f48d", "1f4b0", "1fa99", "1f451", "1f48e"),
+                     cabinet=((16, 70, 46), (6, 30, 20)), metal=((240, 186, 120), (120, 70, 30)),
+                     sign=(244, 196, 130), plate=(10, 30, 20), win_cell=(120, 226, 160),
+                     bulbs=((255, 226, 160),), bulb_off=(96, 70, 40)),
+    "winter": Skin(("1f9e6", "1f36a", "1f381", "1f514", "26c4", "1f384"),
+                   cabinet=((30, 58, 112), (10, 22, 58)), metal=((236, 242, 252), (128, 150, 184)),
+                   sign=(255, 255, 255), plate=(14, 26, 60), win_cell=(255, 120, 120),
+                   bulbs=((255, 90, 90), (90, 210, 120)), bulb_off=(44, 60, 96), garland=True),
+}
+
+
+def skin_emoji(skin: str) -> dict[str, str]:
+    """{game symbol: the emoji the skin shows for it}, for the result text under the machine."""
+    pictures = SKINS.get(skin, SKINS["classic"]).pictures
+    return {symbol: chr(int(code, 16)) + ("\ufe0f" if code in ("26c4",) else "")
+            for symbol, code in zip(SLOT_SYMBOLS, pictures)}
 COIN_ICON = "1fa99"
 
 _WEIGHTS = [SYMBOL_WEIGHTS[s] for s in SLOT_SYMBOLS]
@@ -64,16 +106,21 @@ def animation_seconds(has_winning_lines: bool) -> float:
     return (spin + win) / 1000
 
 
+def _skin(skin: str) -> Skin:
+    return SKINS.get(skin, SKINS["classic"])
+
+
 @lru_cache(maxsize=None)
-def _icon(symbol: str) -> Image.Image:
-    with Image.open(ASSETS / "icons" / f"{SYMBOL_ICONS[symbol]}.png") as icon:
+def _icon(symbol: str, skin: str = "classic") -> Image.Image:
+    code = _skin(skin).pictures[SLOT_SYMBOLS.index(symbol)]
+    with Image.open(ASSETS / "icons" / f"{code}.png") as icon:
         return icon.convert("RGBA").resize((ICON, ICON), Image.LANCZOS)
 
 
 @lru_cache(maxsize=None)
-def _blurred_icon(symbol: str) -> Image.Image:
+def _blurred_icon(symbol: str, skin: str = "classic") -> Image.Image:
     """The icon smeared vertically, for a reel moving fast."""
-    icon = _icon(symbol)
+    icon = _icon(symbol, skin)
     steps = 6
     pad = 30
     result = Image.new("RGBA", (ICON, ICON + pad), (0, 0, 0, 0))
@@ -116,14 +163,16 @@ def _rounded_mask(size: tuple[int, int], radius: int) -> Image.Image:
     return mask.resize((width, height), Image.LANCZOS)
 
 
-def _paste_gold_plate(frame: Image.Image, box: tuple[int, int, int, int], radius: int, border: int = 4):
-    """A dark plate with a metallic gold border."""
+def _paste_gold_plate(frame: Image.Image, box: tuple[int, int, int, int], radius: int, border: int = 4,
+                      skin: Skin = SKINS["classic"]):
+    """A dark plate with a metallic border (gold on the classic machine)."""
     left, top, right, bottom = box
     size = (right - left, bottom - top)
-    gold = _vertical_gradient(size, GOLD_LIGHT, GOLD_DARK)
+    gold = _vertical_gradient(size, *skin.metal)
     frame.paste(gold, (left, top), _rounded_mask(size, radius))
     inner = (size[0] - 2 * border, size[1] - 2 * border)
-    frame.paste(Image.new("RGB", inner, PLATE), (left + border, top + border), _rounded_mask(inner, max(1, radius - border)))
+    frame.paste(Image.new("RGB", inner, skin.plate), (left + border, top + border),
+                _rounded_mask(inner, max(1, radius - border)))
 
 
 def _bulb_positions() -> list[tuple[int, int]]:
@@ -139,12 +188,19 @@ def _bulb_positions() -> list[tuple[int, int]]:
 
 
 @lru_cache(maxsize=None)
-def _cabinet() -> Image.Image:
+def _cabinet(skin_id: str = "classic") -> Image.Image:
     """The machine without reel contents."""
-    frame = _vertical_gradient((WIDTH, HEIGHT), CABINET_TOP, CABINET_BOTTOM)
+    skin = _skin(skin_id)
+    frame = _vertical_gradient((WIDTH, HEIGHT), *skin.cabinet)
+    if skin.garland:  # a little snow on the cabinet, behind everything else
+        rng = random.Random(3)
+        snow = ImageDraw.Draw(frame)
+        for _ in range(70):
+            x, y, r = rng.randint(30, WIDTH - 30), rng.randint(30, HEIGHT - 30), rng.choice((1, 1, 1.5, 2))
+            snow.ellipse((x - r, y - r, x + r, y + r), fill=(200, 214, 240))
 
-    # Gold frame around the cabinet
-    gold = _vertical_gradient((WIDTH, HEIGHT), GOLD_LIGHT, GOLD_DARK)
+    # Metal frame around the cabinet
+    gold = _vertical_gradient((WIDTH, HEIGHT), *skin.metal)
     ring = Image.new("L", (WIDTH * 2, HEIGHT * 2), 0)
     ring_draw = ImageDraw.Draw(ring)
     ring_draw.rounded_rectangle((8, 8, WIDTH * 2 - 9, HEIGHT * 2 - 9), radius=44, fill=255)
@@ -155,39 +211,51 @@ def _cabinet() -> Image.Image:
     lights = Image.new("RGBA", (WIDTH * 2, HEIGHT * 2), (0, 0, 0, 0))
     draw = ImageDraw.Draw(lights)
     for index, (x, y) in enumerate(_bulb_positions()):
-        lit = index % 3 == 0
+        lit = index % 3 == 0 if len(skin.bulbs) == 1 else index % 2 == 0
+        color = skin.bulbs[(index // 2) % len(skin.bulbs)] if lit else skin.bulb_off
         if lit:
-            draw.ellipse(((x - 10) * 2, (y - 10) * 2, (x + 10) * 2, (y + 10) * 2), fill=BULB_ON + (70,))
-        color = BULB_ON if lit else BULB_OFF
+            draw.ellipse(((x - 10) * 2, (y - 10) * 2, (x + 10) * 2, (y + 10) * 2), fill=color + (70,))
         draw.ellipse(((x - 5) * 2, (y - 5) * 2, (x + 5) * 2, (y + 5) * 2), fill=color + (255,))
-    frame.paste(lights.resize((WIDTH, HEIGHT), Image.LANCZOS), (0, 0), lights.resize((WIDTH, HEIGHT), Image.LANCZOS))
+    if skin.garland:  # a string of lights hanging along the top
+        wire = [(x, 16 + 9 * math.sin(x / 46 * math.pi) ** 2) for x in range(12, WIDTH - 11, 4)]
+        draw.line([(x * 2, y * 2) for x, y in wire], fill=(30, 70, 40, 255), width=5)
+        colors = [(255, 90, 90), (255, 214, 90), (90, 210, 120), (110, 170, 255)]
+        for i, (x, y) in enumerate(wire[5::8]):
+            c = colors[i % len(colors)]
+            draw.ellipse(((x - 9) * 2, (y - 3) * 2, (x + 9) * 2, (y + 15) * 2), fill=c + (60,))
+            draw.ellipse(((x - 4) * 2, (y + 1) * 2, (x + 4) * 2, (y + 11) * 2), fill=c + (255,))
+    small = lights.resize((WIDTH, HEIGHT), Image.LANCZOS)
+    frame.paste(small, (0, 0), small)
 
     # Sign
-    _paste_gold_plate(frame, (REELS_LEFT, 32, REELS_LEFT + 3 * CELL, 80), radius=12)
+    _paste_gold_plate(frame, (REELS_LEFT, 32, REELS_LEFT + 3 * CELL, 80), radius=12, skin=skin)
     text = Image.new("L", (WIDTH, HEIGHT), 0)
     ImageDraw.Draw(text).text((WIDTH / 2, 56), "BANKROLL", font=_font(28), fill=255, anchor="mm")
-    frame.paste(_vertical_gradient((WIDTH, HEIGHT), GOLD_LIGHT, GOLD_LIGHT), (0, 0), text)
+    frame.paste(Image.new("RGB", (WIDTH, HEIGHT), skin.sign), (0, 0), text)
 
     # Reel surround and the result plate
-    _paste_gold_plate(frame, (REELS_LEFT - 8, REELS_TOP - 8, REELS_LEFT + 3 * CELL + 8, REELS_BOTTOM + 8), radius=14)
-    _paste_gold_plate(frame, (REELS_LEFT - 8, REELS_BOTTOM + 18, REELS_LEFT + 3 * CELL + 8, REELS_BOTTOM + 72), radius=14)
+    _paste_gold_plate(frame, (REELS_LEFT - 8, REELS_TOP - 8, REELS_LEFT + 3 * CELL + 8, REELS_BOTTOM + 8), radius=14,
+                      skin=skin)
+    _paste_gold_plate(frame, (REELS_LEFT - 8, REELS_BOTTOM + 18, REELS_LEFT + 3 * CELL + 8, REELS_BOTTOM + 72),
+                      radius=14, skin=skin)
 
     # Empty reels
     reel_size = (CELL - REEL_GAP, 3 * CELL)
     for col in range(3):
-        frame.paste(Image.new("RGB", reel_size, REEL_BG), (REELS_LEFT + col * CELL + REEL_GAP // 2, REELS_TOP),
+        frame.paste(Image.new("RGB", reel_size, skin.reel), (REELS_LEFT + col * CELL + REEL_GAP // 2, REELS_TOP),
                     _rounded_mask(reel_size, 8))
     return frame
 
 
 @lru_cache(maxsize=None)
-def _reel_shade() -> Image.Image:
+def _reel_shade(skin: str = "classic") -> Image.Image:
     """Darkens the top and bottom of the reels so they read as cylinders."""
     size = (3 * CELL, 3 * CELL)
     fade = 70
+    dark = _skin(skin).plate
     shade = Image.new("RGBA", size, (0, 0, 0, 0))
-    shade.paste(_vertical_gradient((size[0], fade), (20, 8, 24, 190), (20, 8, 24, 0)), (0, 0))
-    shade.paste(_vertical_gradient((size[0], fade), (20, 8, 24, 0), (20, 8, 24, 190)), (0, size[1] - fade))
+    shade.paste(_vertical_gradient((size[0], fade), dark + (190,), dark + (0,)), (0, 0))
+    shade.paste(_vertical_gradient((size[0], fade), dark + (0,), dark + (190,)), (0, size[1] - fade))
     return shade
 
 
@@ -201,7 +269,7 @@ def _paste_clipped(target: Image.Image, icon: Image.Image, x: int, y: int):
         target.alpha_composite(icon.crop((0, 0, icon.width, min(icon.height, target.height - y))), (x, y))
 
 
-def _reel_window(strip: list[str], progress: float, blurred: bool) -> Image.Image:
+def _reel_window(strip: list[str], progress: float, blurred: bool, skin: str = "classic") -> Image.Image:
     """One reel's contents. progress goes from 0 (start of the strip) to 1 (landed), slightly past 1 on the bounce."""
     offset = CELL * (len(strip) - 3) * (1 - progress)
     first = math.floor(offset / CELL)
@@ -212,7 +280,7 @@ def _reel_window(strip: list[str], progress: float, blurred: bool) -> Image.Imag
         index = len(strip) - 3 - first + row
         if not 0 <= index < len(strip):
             continue
-        icon = _blurred_icon(strip[index]) if blurred else _icon(strip[index])
+        icon = _blurred_icon(strip[index], skin) if blurred else _icon(strip[index], skin)
         _paste_clipped(window, icon, ICON_INSET, row * CELL + shift + ICON_INSET)
     return window
 
@@ -253,22 +321,24 @@ def _draw_sparkle(draw: ImageDraw.ImageDraw, x: float, y: float, size: float):
 
 
 def _reels_frame(windows: list[Image.Image], highlight: set[tuple[int, int]] = frozenset(),
-                 glow: float = 0.0) -> Image.Image:
-    frame = _cabinet().convert("RGBA")
+                 glow: float = 0.0, skin: str = "classic") -> Image.Image:
+    frame = _cabinet(skin).convert("RGBA")
     for row, col in highlight:
         x, y = REELS_LEFT + col * CELL + REEL_GAP // 2, REELS_TOP + row * CELL
         size = (CELL - REEL_GAP - 6, CELL - 6)
-        cell = Image.new("RGBA", size, WIN_CELL + (int(120 + 135 * glow),))
+        cell = Image.new("RGBA", size, _skin(skin).win_cell + (int(120 + 135 * glow),))
         frame.paste(cell, (x + 3, y + 3), _rounded_mask(size, 10))
     for col, window in enumerate(windows):
         frame.alpha_composite(window, (REELS_LEFT + col * CELL, REELS_TOP))
-    frame.alpha_composite(_reel_shade(), (REELS_LEFT, REELS_TOP))
+    frame.alpha_composite(_reel_shade(skin), (REELS_LEFT, REELS_TOP))
     return frame
 
 
 def render_spin_gif(grid: list[list[str]], winning_cells: set[tuple[int, int]], bet: int, payout: int,
-                    seed: int | None = None) -> bytes:
+                    seed: int | None = None, skin: str = "classic") -> bytes:
     """Draw a spin that lands on grid (3 rows of 3 symbols). winning_cells holds (row, column) pairs."""
+    if skin not in SKINS:
+        skin = "classic"
     rng = random.Random(seed)
     strips = [rng.choices(SLOT_SYMBOLS, weights=_WEIGHTS, k=EXTRA_SYMBOLS) + [grid[row][col] for row in range(3)]
               for col in range(3)]
@@ -281,15 +351,17 @@ def render_spin_gif(grid: list[list[str]], winning_cells: set[tuple[int, int]], 
         for col in range(3):
             progress = _reel_progress(number, STOP_FRAMES[col])
             speed = abs(progress - _reel_progress(number + 1, STOP_FRAMES[col])) * travel
-            windows.append(_reel_window(strips[col], progress, speed > BLUR_ABOVE_SPEED))
-        frame = _reels_frame(windows)
+            windows.append(_reel_window(strips[col], progress, speed > BLUR_ABOVE_SPEED, skin))
+        frame = _reels_frame(windows, skin=skin)
         _caption(frame, "SPINNING...", MUTED, 22)
         frames.append(frame)
         durations.append(FRAME_MS)
 
     # ---------- result ----------
-    final = [_reel_window(strips[col], 1.0, False) for col in range(3)]
+    final = [_reel_window(strips[col], 1.0, False, skin) for col in range(3)]
     text, color = _result_caption(payout, bet)
+    if color == GOLD_LIGHT:
+        color = _skin(skin).sign
 
     if winning_cells:
         big_win = payout >= bet * BIG_WIN_MULTIPLIER
@@ -297,7 +369,7 @@ def render_spin_gif(grid: list[list[str]], winning_cells: set[tuple[int, int]], 
                     for _ in range(14)]
         coins = [(rng.randint(30, WIDTH - 60), rng.randint(-160, -30), rng.randint(14, 30)) for _ in range(16)]
         for number in range(WIN_FRAMES):
-            frame = _reels_frame(final, winning_cells, glow=(math.sin(number * 1.6) + 1) / 2)
+            frame = _reels_frame(final, winning_cells, glow=(math.sin(number * 1.6) + 1) / 2, skin=skin)
             draw = ImageDraw.Draw(frame)
             for x, y, start in sparkles:
                 age = (number - start) % WIN_FRAMES
@@ -310,7 +382,7 @@ def render_spin_gif(grid: list[list[str]], winning_cells: set[tuple[int, int]], 
             frames.append(frame)
             durations.append(WIN_FRAME_MS)
 
-    last = _reels_frame(final, winning_cells, glow=1.0 if winning_cells else 0.0)
+    last = _reels_frame(final, winning_cells, glow=1.0 if winning_cells else 0.0, skin=skin)
     _caption(last, text, color)
     frames.append(last)
     durations.append(LAST_FRAME_MS)
@@ -328,3 +400,15 @@ def render_spin_gif(grid: list[list[str]], winning_cells: set[tuple[int, int]], 
     converted[0].save(output, format="GIF", save_all=True, append_images=converted[1:],
                       duration=durations, optimize=False, disposal=1)
     return output.getvalue()
+
+
+def render_skin_preview(skin: str) -> bytes:
+    """A still of the machine in a skin, on a winning middle row: the /shop try-on."""
+    rows = [[SLOT_SYMBOLS[1], SLOT_SYMBOLS[3], SLOT_SYMBOLS[0]], [SLOT_SYMBOLS[4]] * 3,
+            [SLOT_SYMBOLS[2], SLOT_SYMBOLS[5], SLOT_SYMBOLS[1]]]
+    windows = [_reel_window([rows[row][col] for row in range(3)], 1.0, False, skin) for col in range(3)]
+    frame = _reels_frame(windows, {(1, 0), (1, 1), (1, 2)}, glow=1.0, skin=skin)
+    _caption(frame, "BIG WIN +2,500", _skin(skin).sign)
+    out = io.BytesIO()
+    frame.convert("RGB").save(out, format="PNG", optimize=True)
+    return out.getvalue()

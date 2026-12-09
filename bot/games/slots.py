@@ -20,7 +20,8 @@ from ..config import (
 from ..database import get_balance, try_debit, credit, update_stats
 from ..utils import validate_bet, fmt, Bet, DRAW_SLOTS, confirm_big_bet, still_of
 from ..progression import Progress, track_game, send_notice
-from ..slots_gif import animation_seconds, render_spin_gif
+from .. import cosmetics
+from ..slots_gif import animation_seconds, render_spin_gif, skin_emoji
 
 logger = logging.getLogger(__name__)
 
@@ -86,9 +87,15 @@ def signed(amount: int) -> str:
     return f"+{fmt(amount)}" if amount > 0 else fmt(amount)
 
 
-def log_line(number: int, winning_lines: list, payout: int, bet: int) -> str:
+def shown(symbols: str, skin: str) -> str:
+    """Symbols as the player's slot skin shows them (a winter skin has snowmen where the stars are)."""
+    pictures = skin_emoji(skin)
+    return "".join(pictures.get(symbol, symbol) for symbol in symbols)
+
+
+def log_line(number: int, winning_lines: list, payout: int, bet: int, skin: str = "classic") -> str:
     """One spin in the autoplay log: its number, the winning combos and what it made."""
-    combos = " ".join(combo for _, combo, _ in winning_lines)
+    combos = " ".join(shown(combo, skin) for _, combo, _ in winning_lines)
     result = payout - bet
     return f"`#{number}` " + (f"{combos} " if combos else "") + (f"**{signed(result)}**" if result else "**±0**")
 
@@ -127,6 +134,7 @@ class SlotView(discord.ui.View):
         super().__init__(timeout=GAME_TIMEOUT)
         self.user_id = user_id
         self.bet = bet
+        self.skin = cosmetics.worn(user_id)["skin"]
         self.spinning = False
         self.autoplaying = False
         self.stop_requested = False
@@ -216,7 +224,8 @@ class SlotView(discord.ui.View):
         try:
             cells = {cell for name, _, _ in winning_lines for cell in line_cells(name)}
             async with DRAW_SLOTS:
-                gif = await asyncio.to_thread(render_spin_gif, final_grid, cells, self.bet, payout)
+                gif = await asyncio.to_thread(render_spin_gif, final_grid, cells, self.bet, payout,
+                                               skin=self.skin)
             spinning = discord.Embed(title="🎰 Spinning...", color=SPIN_COLOR)
             spinning.set_image(url=f"attachment://{GIF_NAME}")
             spinning.set_footer(text=f"Bet: {fmt(self.bet)}")
@@ -265,7 +274,7 @@ class SlotView(discord.ui.View):
         self.result.add_field(name="💰 Balance", value=fmt(new_balance), inline=True)
         if winning_lines:
             self.result.add_field(name="✨ Winning lines", value="\n".join(
-                f"{name} — {combo} **{multiplier}x**" for name, combo, multiplier in winning_lines
+                f"{name} — {shown(combo, self.skin)} **{multiplier}x**" for name, combo, multiplier in winning_lines
             ), inline=False)
 
         self.set_disabled(False)
@@ -280,7 +289,7 @@ class SlotView(discord.ui.View):
         try:
             cells = {cell for name, _, _ in winning_lines for cell in line_cells(name)}
             async with DRAW_SLOTS:
-                return await asyncio.to_thread(render_spin_gif, grid, cells, self.bet, payout)
+                return await asyncio.to_thread(render_spin_gif, grid, cells, self.bet, payout, skin=self.skin)
         except Exception:
             logger.exception("Failed to draw an autoplay spin")
             return None
@@ -296,7 +305,7 @@ class SlotView(discord.ui.View):
         if gif:
             embed.set_image(url=f"attachment://{GIF_NAME}")
         else:
-            embed.description = "\n".join(" ".join(row) for row in grid)
+            embed.description = "\n".join(" ".join(shown(cell, self.skin) for cell in row) for row in grid)
         return embed
 
     async def autoplay(self, interaction: discord.Interaction, spins: int, stop_loss: int | None = None):
@@ -348,7 +357,7 @@ class SlotView(discord.ui.View):
                 played += 1
                 net += payout - self.bet
                 best = max(best, payout - self.bet)
-                log.insert(0, log_line(number, winning_lines, payout, self.bet))
+                log.insert(0, log_line(number, winning_lines, payout, self.bet, self.skin))
                 del log[AUTOPLAY_LOG_SIZE:]
                 self.timeout = GAME_TIMEOUT  # keeps the Stop button alive however long autoplay runs
                 if gif:
