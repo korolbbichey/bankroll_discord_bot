@@ -49,6 +49,17 @@ def test_pay_never_counts_as_gained(db):
     assert gains(db) == {1: 0, 2: 0, 4: 0}
 
 
+def test_shop_spending_never_lowers_the_season(db):
+    started(db, {1: 10_000})
+    db.credit(1, 500)
+    assert db.buy_cosmetic(1, "gold_24k", 3000)
+    assert not db.buy_cosmetic(1, "gold_24k", 3000), "a refunded second buy doesn't move it either"
+    assert db.get_balance(1) == 7500 and gains(db) == {1: 500}
+    db.credit(5, 4000)  # no row at the start: counts from STARTING_BALANCE
+    assert db.buy_cosmetic(5, "carbon", 4000)
+    assert gains(db)[5] == 4000
+
+
 def test_pay_before_the_season_changes_nothing(db):
     db.set_balance(1, 1000)
     assert db.transfer(1, 2, 500)

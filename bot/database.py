@@ -438,20 +438,25 @@ def _add_pay(cursor, from_id, to_id, amount: int):
     """, (from_id, to_id, amount))
 
 
-def _season_pay(cursor, from_id, to_id, amount: int):
-    """
-    While the winter season runs, coins sent with /pay move the two players' starting worth too, so they're
-    neither gained by the receiver nor lost by the sender: a second account can't feed someone's season.
-    """
+def _season_shift(cursor, changes: list[tuple[int, int]]):
+    """While the winter season runs, move these players' starting worth: [(user_id, change)]."""
     running = cursor.execute("SELECT 1 FROM season_meta WHERE key = 'started' AND NOT EXISTS "
                              "(SELECT 1 FROM season_meta WHERE key = 'ended')").fetchone()
     if not running:
         return
-    for user_id, change in ((to_id, amount), (from_id, -amount)):
+    for user_id, change in changes:
         cursor.execute("""
             INSERT INTO season_start (user_id, worth) VALUES (?, ?)
             ON CONFLICT(user_id) DO UPDATE SET worth = worth + ?
         """, (user_id, STARTING_BALANCE + change, change))
+
+
+def _season_pay(cursor, from_id, to_id, amount: int):
+    """
+    Coins sent with /pay during the season are neither gained by the receiver nor lost by the sender:
+    a second account can't feed someone's season.
+    """
+    _season_shift(cursor, [(to_id, amount), (from_id, -amount)])
 
 
 OLD_DAILY_XP_LIMIT = 1500
@@ -1466,6 +1471,7 @@ def buy_cosmetic(user_id, item: str, price: int) -> bool:
         if cursor.rowcount != 1:  # bought twice at once: the second time costs nothing
             cursor.execute("UPDATE currency SET balance = balance + ? WHERE user_id = ?", (price, user_id))
             return False
+        _season_shift(cursor, [(user_id, -price)])  # spending in the shop doesn't lower a season score
         return True
 
 

@@ -34,6 +34,9 @@ class Entry:
 
 # Newest first.
 CHANGELOG: list[Entry] = [
+    Entry("2026-12-14-shop-season", "2026-12-14", "Shop and the season", (
+        "🛍️ What you spend in `/shop` doesn't lower your winter season score",
+    ), kind="patch"),
     Entry("2026-12-14-winter", "2026-12-14", "Winter edition", (
         "🎁 `/advent`: a winter calendar, Dec 14 to 31. A door a day with coins, two Golden Quests, a card material "
         "and a card effect you can't buy. A missed door stays shut",

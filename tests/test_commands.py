@@ -455,9 +455,8 @@ def test_help_embed_lists_payouts(bot):
 
 
 def test_announcement_embed():
-    from bot.changelog import current_version
     embed = main.general.build_announcement_embed()
-    assert embed.title == f"❄️ Bankroll {current_version()}: Winter edition" and current_version() == "v4.0"
+    assert embed.title == "❄️ Bankroll v4.0: Winter edition"
     assert [f.name for f in embed.fields] == ["🎁 Winter calendar", "🏆 Winter season", "💳 Shop"]
     assert "/advent" in embed.fields[0].value and "/leaderboard" in embed.fields[1].value
     assert "/shop" in embed.fields[2].value
