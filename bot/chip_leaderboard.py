@@ -233,6 +233,22 @@ def render_chip_leaderboard(entries: list[LeaderboardEntry], total_players: int,
     flakes = [(rng.uniform(0, W), rng.uniform(0, snow_bottom), rng.uniform(1.2, 2.8), rng.uniform(6, 12))
               for _ in range(50)]
 
+    # where the avatars are: photos need their own colours and dithering, and the snow falls behind them
+    avatars = []
+    for entry in podium:
+        size = 76 if entry.rank == 1 else 64
+        avatars.append((int(TOWERS[entry.rank][0] - size / 2), base_y + 30, size))
+    row_top = HEADER + TOWERS_H
+    for _ in entries[3:]:
+        avatars.append((104, int(row_top + ROW_H / 2 - 16), 32))
+        row_top += ROW_H
+    if viewer:
+        avatars.append((104, int(row_top + 30 + ROW_H / 2 - 16), 32))
+    boxes = [(x - 1, y - 1, x + size + 2, y + size + 2) for x, y, size in avatars]
+    faces = Image.new("L", base.size)
+    for x, y, size in avatars:
+        ImageDraw.Draw(faces).ellipse((x - 1, y - 1, x + size + 1, y + size + 1), fill=255)
+
     amount_font = _frame_font(26)
     frames = []
     # #3 and #2 start first and the winner finishes last, a beat after the others
@@ -257,8 +273,19 @@ def render_chip_leaderboard(entries: list[LeaderboardEntry], total_players: int,
             d.text((cx, top), amount(shown, signed), font=amount_font, fill=color, anchor="ms")
         if winter:
             _snow(frame, f, flakes, snow_bottom)
+            frame.paste(base, (0, 0), faces)  # the flakes go behind the avatars
         frames.append(frame.convert("RGB"))
 
     # the felt's soft light needs many greens, the chips and counters their own colours
-    shared = gif.palette([(base, 125), (frames[-1].crop((0, HEADER, W, HEADER + 320)), 130)])
-    return gif.encode(frames, [FRAME_MS] * BUILD_FRAMES + [HOLD_MS], shared, loop=False)
+    photos = Image.new("RGB", (sum(b[2] - b[0] for b in boxes) or 1, 80))
+    x = 0
+    for box in boxes:
+        photos.paste(frames[-1].crop(box), (x, 0))
+        x += box[2] - box[0]
+    inks = [GOLD_TEXT, TEXT, MUTED, (255, 226, 130)] + [color for tower in TOWERS.values() for color in tower[1:]]
+    swatches = Image.new("RGB", (len(inks), 1))
+    for i, ink in enumerate(inks):  # the text and chip colours exactly: they're few pixels next to the felt
+        swatches.putpixel((i, 0), ink)
+    shared = gif.palette([(base, 85), (swatches, len(inks)), (frames[-1].crop((0, HEADER, W, HEADER + 320)), 72),
+                          (photos, 255 - 85 - len(inks) - 72)])
+    return gif.encode(frames, [FRAME_MS] * BUILD_FRAMES + [HOLD_MS], shared, loop=False, dithered=boxes)
