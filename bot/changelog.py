@@ -35,7 +35,8 @@ class Entry:
 # Newest first.
 CHANGELOG: list[Entry] = [
     Entry("2026-12-14-leaderboard-avatars", "2026-12-14", "Sharper avatars", (
-        "🖼️ Avatars on `/leaderboard` keep their colours instead of turning blotchy",
+        "🖼️ Avatars on `/leaderboard` look like themselves: once the chips have dropped, the picture turns into a "
+        "sharp still in full colour",
     ), kind="patch"),
     Entry("2026-12-14-shop-season", "2026-12-14", "Shop and the season", (
         "🛍️ What you spend in `/shop` doesn't lower your winter season score",

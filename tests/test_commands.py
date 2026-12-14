@@ -152,7 +152,7 @@ def capture_card(monkeypatch):
 
     def fake_render(entries, total_players, viewer, winter, **style):
         captured.update(entries=entries, total_players=total_players, viewer=viewer, winter=winter, style=style)
-        return b"gif"
+        return b"gif", b"png"
     monkeypatch.setattr(main.economy, "render_chip_leaderboard", fake_render)
     return captured
 
@@ -163,6 +163,24 @@ def test_leaderboard_sends_an_image_card(bot, db):
     sent = run_leaderboard(bot, make_interaction(1, done=False))
     assert sent["file"].filename == "leaderboard.gif"
     assert sent["file"].fp.read(6) == b"GIF89a"
+
+
+def test_leaderboard_swaps_the_gif_for_a_full_colour_still(bot, db, monkeypatch):
+    db.set_balance(1, 900)
+    db.save_username(1, "Alice", "")
+    monkeypatch.setattr(main.economy, "RESULT_DELAY_MARGIN", 0)
+    monkeypatch.setattr(main.economy, "FRAME_MS", 0)
+    interaction = make_interaction(1, done=False)
+    message = interaction.followup.send.return_value
+    message.edit = AsyncMock()
+
+    async def go():
+        await command(bot, "leaderboard").callback(interaction, app_commands.Choice(name="all", value="all"))
+        await asyncio.gather(*main.economy.STILL_SWAPS)
+    asyncio.run(go())
+    assert interaction.followup.send.call_args.kwargs["wait"] is True
+    still = message.edit.call_args.kwargs["attachments"][0]
+    assert still.filename == "leaderboard.png" and still.fp.read(4) == b"\x89PNG"
 
 
 def test_leaderboard_uses_stored_data_without_user_api_calls(bot, db, monkeypatch):
@@ -251,8 +269,8 @@ def test_leaderboard_card_draws_any_number_of_players():
     for count, winter in ((1, False), (2, True), (3, False), (4, True), (10, False)):
         entries = [LeaderboardEntry(i, "小熊维尼" if i == 1 else "A" * 80, 10 ** 12 // i, 999)
                    for i in range(1, count + 1)]
-        gif = render_chip_leaderboard(entries, count, LeaderboardEntry(99, "Me", 1, 1, is_viewer=True), winter)
-        assert gif.startswith(b"GIF89a")
+        gif, still = render_chip_leaderboard(entries, count, LeaderboardEntry(99, "Me", 1, 1, is_viewer=True), winter)
+        assert gif.startswith(b"GIF89a") and still[:4] == b"\x89PNG"
 
 
 def test_tower_heights():

@@ -5,6 +5,7 @@ comes last when they're outside the top 10. In winter, snow falls while the towe
 The animation plays once and stays on the last frame. Knows nothing about Discord or the database.
 """
 
+import io
 import math
 import random
 from dataclasses import dataclass
@@ -215,10 +216,11 @@ def _snow(frame: Image.Image, f: int, flakes: list[tuple[float, float, float, fl
 
 def render_chip_leaderboard(entries: list[LeaderboardEntry], total_players: int,
                             viewer: LeaderboardEntry | None = None, winter: bool = False, title: str = "Leaderboard",
-                            subtitle: str | None = None, signed: bool = False) -> bytes:
+                            subtitle: str | None = None, signed: bool = False) -> tuple[bytes, bytes]:
     """
-    entries are ordered from rank 1 and hold at most 10 players. signed shows amounts as +1,234 (the season's
-    gains, which can be below zero).
+    (the GIF, its last frame as a PNG). entries are ordered from rank 1 and hold at most 10 players. signed shows
+    amounts as +1,234 (the season's gains, which can be below zero). A GIF has 256 colours, which shows on
+    photos, so once it has played the message swaps it for the PNG in full colour.
     """
     podium = entries[:3]
     rows = len(entries[3:]) + (1.6 if viewer else 0)
@@ -288,4 +290,7 @@ def render_chip_leaderboard(entries: list[LeaderboardEntry], total_players: int,
         swatches.putpixel((i, 0), ink)
     shared = gif.palette([(base, 85), (swatches, len(inks)), (frames[-1].crop((0, HEADER, W, HEADER + 320)), 72),
                           (photos, 255 - 85 - len(inks) - 72)])
-    return gif.encode(frames, [FRAME_MS] * BUILD_FRAMES + [HOLD_MS], shared, loop=False, dithered=boxes)
+    still = io.BytesIO()
+    frames[-1].save(still, format="PNG")
+    return gif.encode(frames, [FRAME_MS] * BUILD_FRAMES + [HOLD_MS], shared, loop=False, dithered=boxes), \
+        still.getvalue()

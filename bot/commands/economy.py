@@ -12,8 +12,8 @@ import discord
 from discord import app_commands
 
 from ..config import (
-    BADGE_RARITY, BAILOUT_AMOUNT, COIN_EVENT_MIN, MAX_TRANSFER, MIN_BET, QUICK_PLAY_BET, SEASON_PRIZES,
-    STARTING_BALANCE, WINTER_EVENT, badge_coins,
+    BADGE_RARITY, BAILOUT_AMOUNT, COIN_EVENT_MIN, MAX_TRANSFER, MIN_BET, QUICK_PLAY_BET, RESULT_DELAY_MARGIN,
+    SEASON_PRIZES, STARTING_BALANCE, WINTER_EVENT, badge_coins,
 )
 from ..games.blackjack import start_blackjack
 from ..games.coinflip import start_coinflip
@@ -25,7 +25,7 @@ from ..database import (
     get_pay_stats, crypto_value,
 )
 from .. import markets, season
-from ..chip_leaderboard import LeaderboardEntry, render_chip_leaderboard
+from ..chip_leaderboard import BUILD_FRAMES, FRAME_MS, LeaderboardEntry, render_chip_leaderboard
 from .. import cosmetics
 from ..profile_card import CardData
 from ..vip_card import render_vip_card
@@ -49,6 +49,7 @@ def crypto_prices() -> dict[str, float]:
     return markets.prices()
 
 logger = logging.getLogger(__name__)
+STILL_SWAPS: set[asyncio.Task] = set()  # running swaps of a leaderboard GIF for its still, kept from the GC
 
 
 def streak_text(days: int) -> str:
@@ -300,7 +301,7 @@ def setup(client):
         except Exception:
             return None  # a changed avatar or a slow network: the card shows the first letter instead
 
-    async def draw_leaderboard(board: Board, viewer: discord.abc.User) -> bytes:
+    async def draw_leaderboard(board: Board, viewer: discord.abc.User) -> tuple[bytes, bytes]:
         rows = board.rows
         viewer_outside = board.viewer_row is not None and board.viewer_rank > len(rows)
         avatars = await asyncio.gather(*[download_avatar(row[0], row[3]) for row in rows])
@@ -344,12 +345,24 @@ def setup(client):
             await interaction.followup.send(embed=leaderboard_embed(ranking))
             return
         try:
-            png = await draw_leaderboard(ranking, interaction.user)
+            animation, still = await draw_leaderboard(ranking, interaction.user)
         except Exception:
             logger.exception("Failed to draw the leaderboard card, sending text instead")
             await interaction.followup.send(embed=leaderboard_embed(ranking))
             return
-        await interaction.followup.send(file=discord.File(io.BytesIO(png), filename="leaderboard.gif"))
+        message = await interaction.followup.send(file=discord.File(io.BytesIO(animation), filename="leaderboard.gif"),
+                                                  wait=True)
+        task = asyncio.create_task(show_still(message, still))
+        STILL_SWAPS.add(task)
+        task.add_done_callback(STILL_SWAPS.discard)
+
+    async def show_still(message, still: bytes):
+        """Once the chips have dropped, put the last frame in full colour in place of the GIF (avatars are photos)."""
+        await asyncio.sleep(BUILD_FRAMES * FRAME_MS / 1000 + RESULT_DELAY_MARGIN)
+        try:
+            await message.edit(attachments=[discord.File(io.BytesIO(still), filename="leaderboard.png")])
+        except discord.HTTPException:
+            pass  # the GIF stays, which is fine
 
     def profile_embed(target, profile_data) -> discord.Embed:
         """The text version of the profile, used when the image card can't be drawn."""
