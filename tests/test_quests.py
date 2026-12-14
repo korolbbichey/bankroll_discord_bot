@@ -302,7 +302,13 @@ def show_after(command_name: str, user_id=1):
     return asyncio.run(go())
 
 
-def test_the_days_quests_come_after_the_first_command_of_a_day(db):
+def no_calendar(monkeypatch):
+    """Outside Dec 14 to Jan 7: no advent door line under the quests (bot/commands/quests.advent_line)."""
+    monkeypatch.setattr(quest_command.advent, "can_open", lambda user_id: False)
+
+
+def test_the_days_quests_come_after_the_first_command_of_a_day(db, monkeypatch):
+    no_calendar(monkeypatch)
     regular_player(db)
     send = show_after("slots")
     assert send.call_args.args[0].startswith("📋 **Daily quests**")
@@ -316,7 +322,8 @@ def test_a_new_player_is_shown_the_starter_quests(db):
     assert send.call_args.args[0].startswith("🎓 **Getting started**")
 
 
-def test_no_quests_notice_after_quests_itself_or_when_all_are_done(db):
+def test_no_quests_notice_after_quests_itself_or_when_all_are_done(db, monkeypatch):
+    no_calendar(monkeypatch)
     assert not show_after("quests").called
     give(db, {"easy": "play_5", "medium": "win_3", "hard": "natural"}, user_id=2, day=quests.today())
     for slot in ("easy", "medium", "hard"):

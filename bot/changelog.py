@@ -34,6 +34,17 @@ class Entry:
 
 # Newest first.
 CHANGELOG: list[Entry] = [
+    Entry("2026-12-14-winter", "2026-12-14", "Winter edition", (
+        "🎁 `/advent`: a winter calendar, Dec 14 to 31. A door a day with coins, two Golden Quests, a card material "
+        "and a card effect you can't buy. A missed door stays shut",
+        "🎆 Open 12 doors and the New Year's door (Jan 1 to 7) gives **5,000 coins** and the ❄️ **Winter 2027** badge",
+        "🏆 Winter season until Jan 7: `/leaderboard` ranks who gains the most net worth since Dec 14. The top 3 win "
+        "**25,000 / 15,000 / 10,000** coins and a badge, places 4 to 10 win 2,000. Coins sent with `/pay` don't count",
+        "💳 `/profile` is a VIP card now, and `/shop` sells new looks for it: card materials, effects that move over "
+        "the card and skins for the slot machine. Winter items only until Jan 7",
+        "🪙 The leaderboard is a stack of chips now, and `/quests` is dressed for winter",
+        "🏅 5 new badges: the calendar's, the New Year's and three for the season's top 3",
+    ), notify=False, kind="major"),
     Entry("2026-12-09-golden-odds", "2026-12-09", "Golden Quests more often", (
         "🌟 A Golden Quest now shows up on **1 day in 30** instead of 1 in 100, so the 🌟 **Golden Ticket** badge "
         "is within reach. `/badges` tells how it works",

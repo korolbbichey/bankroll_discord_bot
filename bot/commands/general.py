@@ -7,7 +7,7 @@ from datetime import datetime
 import discord
 
 from ..config import AUTOPLAY_MAX_SPINS, BAILOUT_AMOUNT, SLOT_PAYOUTS, DAILY_STREAK_REWARDS, MIN_BET, MAX_BET, \
-    VOTE_REWARD, CRYPTO_MAX_BET, CRYPTO_PAYOUT, CRYPTO_COINS, CRYPTO_TRADE_FEE, QUEST_BONUS, QUEST_MIN_BET, \
+    VOTE_REWARD, CRYPTO_MAX_BET, CRYPTO_PAYOUT, QUEST_BONUS, QUEST_MIN_BET, \
     QUEST_REWARDS
 from ..utils import fmt
 from .. import changelog
@@ -79,31 +79,25 @@ def build_help_embed() -> discord.Embed:
 def build_announcement_embed() -> discord.Embed:
     """The one-time update announcement (see ANNOUNCEMENT_ID in config)."""
     embed = discord.Embed(
-        title="📈 Bankroll v3.0: Markets",
-        description=("Your coins can work for you now. Buy real crypto and stocks at their live price and hold them "
-                     "as long as you like: **1 coin here = $1**, so they go up and down exactly like the real thing."),
-        color=discord.Color.gold(),
+        title="❄️ Bankroll v4.0: Winter edition",
+        description="A calendar with a door a day, a winter season with prizes, and a shop for your profile card.",
+        color=discord.Color.from_rgb(120, 180, 240),
     )
-    embed.add_field(name="🪙 Crypto", value=(
-        f"`/crypto buy` — {', '.join(CRYPTO_COINS[:-1])} or {CRYPTO_COINS[-1]}, at the live Binance price.\n"
-        "`/crypto sell` — all, half or any amount"
+    embed.add_field(name="🎁 Winter calendar", value=(
+        "`/advent` — a door a day, Dec 14 to 31: coins, two Golden Quests, and a card material and a card effect "
+        "you can't buy. A missed door stays shut. Open 12 and the New Year's door gives **5,000 coins** and the "
+        "Winter 2027 badge"
     ), inline=False)
-    embed.add_field(name="📈 Stocks", value=(
-        "`/stocks market` — Nvidia, Apple, Alphabet, Tesla, SpaceX, Strategy, Robinhood, the S&P 500, the Nasdaq-100 "
-        "and gold. Press a stock to buy or sell it. Most of them trade even on weekends"
+    embed.add_field(name="🏆 Winter season", value=(
+        "Until Jan 7, `/leaderboard` ranks who gains the most net worth since Dec 14. The top 3 win "
+        "**25,000 / 15,000 / 10,000** coins and a badge, places 4 to 10 win 2,000. Coins sent with `/pay` don't count"
     ), inline=False)
-    embed.add_field(name="💼 Your portfolio", value=(
-        "`/portfolio` — what it's all worth, your profit on every coin and stock and your net worth over the last "
-        "7 days, with **Buy** and **Sell** right under it. `/portfolio @friend` shows theirs"
+    embed.add_field(name="💳 Shop", value=(
+        "`/profile` is a VIP card now. `/shop` dresses it in gold, marble, carbon or a hologram, puts snow, embers "
+        "or the northern lights on it, and gives your slot machine a new skin. Try anything on before you buy. "
+        "Winter items only until Jan 7"
     ), inline=False)
-    embed.add_field(name="📏 How it works", value=(
-        f"Every buy and sell has a {CRYPTO_TRADE_FEE:.0%} fee · a trade takes the first live price after your command "
-        "· a stock can only be traded while its market is live · prices keep moving even while the bot is offline"
-    ), inline=False)
-    embed.add_field(name="🏆 Leaderboard", value=(
-        "Ranks now count what you've invested too: net worth = balance + crypto + stocks"
-    ), inline=False)
-    embed.set_footer(text="Start with /stocks market • Bets on crypto prices are still in /crypto bet")
+    embed.set_footer(text="Today's door is open: /advent")
     return embed
 
 
